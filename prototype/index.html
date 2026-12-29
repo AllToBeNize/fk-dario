@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>JustCode · 智能开发网关</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f6f8f8;--ink:#202b30;--muted:#6c777e;--light:#889298;--line:#e6eaec;--teal:#087c70;--bright:#0b9081;--tint:#e8f5f1;--left:248px;--right:294px;--header:67px;--shade:0 3px 14px #193a3710}
+body{font:14px/1.6 "Inter","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink);margin:0;background:white;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit;outline-offset:3px}button{border:0;padding:0;background:transparent;cursor:pointer;transition:background .14s,color .14s,border-color .14s}button:disabled{cursor:default;opacity:.5}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--bright)}
+input,textarea,select{background:#fff;border:1px solid #dce3e4;border-radius:9px;min-width:0;padding:9px 12px}
+input:focus,select:focus,textarea:focus{outline:2px solid #44bfa62e;border-color:var(--bright)}
+button,a,summary{-webkit-tap-highlight-color:transparent}
+h1,h2,h3,p{margin:0}h1{font-size:16px;line-height:1.5}h2{font-size:16px;letter-spacing:.1px}h3{font-size:14px}small,.small{font-size:12px;color:var(--muted)}
+svg{flex:none;display:block}svg.i{width:18px;height:18px;stroke-width:1.8}svg.s{width:15px;height:15px}svg.l{width:21px;height:21px}
+.flex,.row,.btn,.icon,.tag,.nav,.history,.primary,.toggle,.workspace,.crumbs{display:flex;align-items:center;gap:9px}
+.row{justify-content:space-between}.grow{flex:1;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.muted{color:var(--muted)}.green{color:var(--teal)}.dim{color:var(--light)}
+button:hover{color:var(--teal)}.icon{justify-content:center;border-radius:7px;width:31px;height:31px;color:#657178;flex-shrink:0}.icon:hover,.btn:hover,.nav:hover,.history:hover{background:#edf1f1}
+.tag{display:inline-flex;padding:2px 7px;gap:5px;line-height:1.5;font-size:11px;white-space:nowrap;border-radius:5px;background:#f0f3f4;color:#62727a;font-weight:500}.tag.good{background:#e3f4ef;color:#047764}.tag.warm{background:#fff3df;color:#9a691e}
+.primary,.btn{font-size:13px;justify-content:center;padding:7px 13px;border-radius:8px;white-space:nowrap;font-weight:500}
+.primary{background:var(--teal);color:white;box-shadow:0 1px 2px #143f3918}.primary:hover{background:#04675d;color:white}
+.btn{border:1px solid #dfe5e6;background:#fff}.textbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#617078}.textbtn:hover{color:var(--teal)}
+#app{height:100vh;height:100dvh;display:grid;grid-template-columns:var(--left) minmax(0,1fr) var(--right);overflow:hidden}
+#app.noleft{--left:0px}#app.noright{--right:0px}
+aside,main{min-height:0;min-width:0;grid-row:1}#left{grid-column:1}main{grid-column:2}#right{grid-column:3}aside{display:flex;flex-direction:column;overflow:hidden}
+#left{background:var(--bg);border-right:1px solid var(--line)}
+.brand{height:var(--header);flex:none;padding:0 19px 0 22px}.logo{font-size:23px;letter-spacing:-1.05px;font-weight:720;font-family:"Segoe UI",Arial,sans-serif;gap:10px;color:#172d30}
+.padded{padding:0 15px}.workspace{width:100%;padding:9px 11px;border:1px solid #dfe5e6;border-radius:10px;background:#fff;font-size:14px;font-weight:600;text-align:left;box-shadow:0 1px 3px #26353405}
+.workspace:hover{border-color:#a3c7c3}.projectIcon{display:grid;place-items:center;border-radius:7px;height:26px;width:26px;color:var(--teal);background:var(--tint)}
+.new{margin:15px 0 6px;width:100%;height:40px;font-size:14px;padding:0 13px;justify-content:flex-start;gap:10px}.new small{color:#ffffffbd;font:12px "Segoe UI",sans-serif}
+.nav{font-size:14px;width:100%;padding:9px 12px;gap:11px;text-align:left;border-radius:8px;color:#455158}.nav svg{color:#66747a}
+.searchwrap{display:flex;align-items:center;gap:7px;color:var(--muted);margin:5px 0 8px;background:white;border:1px solid #cedfdf;border-radius:8px;padding:2px 7px}.searchwrap input{border:0;outline:none;width:100%;background:none;padding:5px}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#d9e2e2 transparent}.sessions{margin:13px 13px 0;padding:1px 0 12px;border-top:1px solid #e1e6e7;flex:1}.section{font-size:12px;font-weight:500;color:#829094;padding:20px 12px 7px}
+.history{padding:9px 12px;width:100%;border-radius:8px;color:#435057;text-align:left;font-size:13.5px;gap:10px;margin-bottom:3px;line-height:1.7}.history svg{color:#78878c;width:16px;height:16px}.history.active{background:#dff0eb;color:#076f63;font-weight:600}.history.active svg{color:var(--teal)}
+.dot{width:7px;height:7px;background:#18ac80;display:inline-block;flex:none;border-radius:50%}.glow{box-shadow:0 0 0 4px #1cb78814}.unread{background:var(--teal);width:6px;height:6px;margin-left:auto}
+.bottomnav{padding:6px 14px 0}.profile{display:flex;align-items:center;gap:10px;padding:15px 8px;margin-top:7px;border-top:1px solid #e0e6e7;width:100%;text-align:left}.avatar{display:grid;place-items:center;width:33px;height:33px;background:#d5e8e5;color:#18675f;border-radius:50%;font-size:13px;font-weight:600;flex:none}.accountname{font-size:14px;font-weight:600}
+main{display:flex;flex-direction:column;position:relative}header{height:var(--header);flex-shrink:0;padding:0 26px;border-bottom:1px solid var(--line);background:white;gap:15px}
+.crumbs{min-width:0;gap:10px}.crumbs .project{font-size:14px;font-weight:500;color:var(--muted)}.topright{gap:17px}.online{display:inline-flex;gap:9px;align-items:center;color:#437069;font-size:12px;white-space:nowrap}
+#feed{flex:1;padding:30px 0 18px;scrollbar-gutter:stable both-edges}.content{max-width:810px;width:calc(100% - 64px);margin:0 auto}
+.user{display:flex;justify-content:flex-end;margin:0 0 28px}.bubble{max-width:88%;background:#eef3f3;line-height:1.85;padding:11px 18px;border-radius:15px 15px 4px 15px;color:#253337;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot{margin:0 0 26px}.bothead{height:28px;margin-bottom:10px;gap:10px}.bothead b{font-size:16px;font-family:"Segoe UI",sans-serif;font-weight:650}.timestamp{font-size:12px;color:#93a0a4}
+.translation{font-size:12px;color:var(--teal);margin-left:auto;display:flex;align-items:center;gap:5px;padding:4px 7px;border-radius:6px}
+.translation:hover{background:var(--tint)}.sep{height:12px;border-left:1px solid #d7dede;margin:0 4px}
+.message{font-size:15px;line-height:1.9;color:#2c373c;overflow-wrap:anywhere;white-space:pre-line}
+code,.mono{font-family:Consolas,"Cascadia Mono",monospace}code{font-size:.94em;padding:2px 5px;background:#f0f3f4;border-radius:4px;color:#34444c}
+details.tools{font-size:13px;margin:9px 0;color:#69777e}summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}details[open] summary .chev{transform:rotate(90deg)}details .file{font:12px/2 Consolas,monospace;padding-left:23px;overflow-wrap:anywhere}
+.question{border:1px solid #d9e2e2;border-radius:15px;margin-top:20px;padding:20px;background:white;box-shadow:0 3px 14px #213f4307,0 1px 2px #132e2f04}
+.qtop{gap:10px;margin-bottom:15px}.qtop .glyph{width:28px;height:28px;color:var(--teal);background:var(--tint);border-radius:8px;display:grid;place-items:center}.qtop h2{font-size:16px}
+.choice{display:flex;align-items:center;gap:13px;position:relative;border:1px solid #e3e7e9;border-radius:10px;padding:12px 15px;margin:8px 0;width:100%;text-align:left;color:#243138}
+.choice:hover{border-color:#81bdb3;background:#f9fbfb}.choice.chosen{border-color:#159485;background:#f1faf7;box-shadow:0 0 0 .5px #159485}
+.radio{width:17px;height:17px;border-radius:50%;border:1.5px solid #bfcacc;box-shadow:0 1px 1px #2334 inset;flex:none;display:grid;place-items:center;background:white}.chosen .radio{border-color:#0b8979;box-shadow:none;background:#0b8979}
+.chosen .radio:after{content:"";display:block;width:7px;height:7px;border-radius:50%;background:white}
+.choice .title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:9px}.choice .desc{font-size:13px;line-height:1.55;color:#69767c;margin-top:3px;display:block}
+kbd{font:12px "Segoe UI",sans-serif;color:#88959b;border:1px solid #dfe6e6;border-radius:5px;width:20px;height:20px;display:grid;place-items:center;background:#fff9;flex:none}
+.chosen kbd{border-color:#cde3dd;color:#488780}.qfoot{margin-top:16px}.qfoot .primary{padding:8px 15px}.qfoot .primary svg{opacity:.8}
+.composerArea{flex:none;padding:4px 0 18px}.composer{border:1px solid #d8e0e1;border-radius:16px;box-shadow:0 3px 14px #19373909,0 1px 4px #19373905;background:white;padding:13px 13px 10px}
+.composer:focus-within{border-color:#72baa9;box-shadow:0 0 0 3px #11a28a0d}.composer textarea{min-height:46px;width:100%;display:block;resize:none;border:0;padding:2px 5px;outline:none;font-size:15px;line-height:1.6;max-height:114px}.composer textarea::placeholder{color:#9ba6ab}
+.send{background:var(--teal);color:white;width:34px;height:34px;border-radius:10px}.send:hover{background:#06675a;color:white}.send:disabled{opacity:1;background:#e7eeee;color:#8a9c9c}
+.model{font-size:13px;font-weight:500;gap:7px;color:#536168;padding:5px 6px;border-radius:7px}.model:hover{background:var(--bg)}
+.foot{font-size:11.5px;margin-top:8px;color:#829095;text-align:center}.foot .textbtn{font-size:11.5px;color:#6f807f}
+#right{border-left:1px solid var(--line);background:#fbfcfc}.railTop{height:var(--header);padding:0 18px 0 22px;border-bottom:1px solid var(--line);flex:none}.railTop h2{font-size:15px}
+.rail{padding:0 22px 20px}.block{padding:23px 0;border-bottom:1px solid var(--line)}.block:last-child{border:0}.block h3{font-size:14px;display:flex;align-items:center;gap:7px}.block .textbtn{font-size:12px;gap:3px}
+.metric{font-size:30px;font-weight:640;margin:12px 0 0;line-height:1.3;letter-spacing:-.8px;font-variant-numeric:tabular-nums}.metric span{font-weight:400;font-size:12px;color:var(--muted);letter-spacing:0}
+.plot{width:100%;height:86px;margin:10px 0 6px;display:block}.chartlabels{display:flex;justify-content:space-between;font-size:11px;color:#8d999e}.legend{display:flex;margin-top:17px}.legend>div{flex:1;display:flex;flex-direction:column;gap:4px}
+.legend>div+div{border-left:1px solid var(--line);padding-left:22px}.legend b{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}.legend small{display:flex;align-items:center;gap:6px}
+.point{width:8px;height:8px;border-radius:3px;background:#158f80}.point.out{background:#8bcac1}
+.route{margin-top:17px}.machine{display:flex;align-items:center;gap:11px}.machine .symbol{flex:none;border-radius:10px;border:1px solid #dfe7e7;background:white;width:36px;height:36px;display:grid;place-items:center;color:#556970}.machine b{font-size:13px;font-weight:600}.machine small{display:block;font-size:12px}
+.ssh{margin:3px 0 3px 17px;height:37px;display:flex;align-items:center;position:relative;padding-left:23px;color:var(--teal);font-size:12px;gap:6px}
+.ssh:before{content:"";height:100%;position:absolute;left:0;top:0;border-left:1.5px dashed #84c5b9}.config{display:flex;align-items:center;gap:10px;margin-top:17px;font-size:13px;color:#48585f}
+.switch{width:33px;height:19px;padding:2.5px;border-radius:14px;background:#c7d1d3;position:relative;display:flex;align-items:center}.switch:after{content:"";width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #25413740;transition:transform .15s}.switch.on{background:#0f9382}.switch.on:after{transform:translateX(14px)}
+.branch{background:#f1f5f5;border-radius:7px;padding:6px 8px;margin-top:10px;font-size:12px}
+dialog{padding:0;border:1px solid #e4eaea;border-radius:18px;color:var(--ink);background:white;box-shadow:0 20px 70px #0f303128;width:min(490px,93vw);max-height:90dvh;overflow:auto}
+dialog.wide{width:min(790px,93vw)}dialog::backdrop,#scrim{background:#11262842;backdrop-filter:blur(3px)}.modalHead{padding:19px 22px;border-bottom:1px solid var(--line)}.modalHead h2{font-size:17px}.modalBody{padding:21px 23px 23px}.modalBody p{font-size:13px;color:var(--muted);margin:4px 0 15px;line-height:1.75}.modalBody .row{margin-bottom:12px}
+.modalBody label{font-size:13px;display:block;margin-bottom:15px}.modalBody input,.modalBody select{display:block;margin-top:6px;width:100%;font-size:14px}
+.modalBody .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.notice{background:#f1f6f5;border:1px solid #e2ece9;border-radius:10px;padding:12px;font-size:13px;line-height:1.8;color:#45615d;margin:12px 0}
+.modalBody .nav{padding:12px 10px}.modalBody hr{border:0;border-top:1px solid var(--line);margin:15px 0}
+#toast{position:fixed;z-index:40;bottom:30px;left:50%;transform:translateX(-50%);max-width:90%;background:#223933;border-radius:9px;color:#fff;box-shadow:var(--shade);font-size:13px;padding:10px 18px}
+.gridtable{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.gridtable th,.gridtable td{padding:12px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.gridtable th{font-weight:500;background:var(--bg);color:var(--muted)}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-bottom:16px}.tabs button{padding:0 3px 10px;color:var(--muted)}.tabs button.sel{color:var(--teal);font-weight:600;border-bottom:2px solid var(--teal)}
+.empty{text-align:center;margin:11vh auto 0;max-width:420px;padding:10px}.empty h2{font-size:23px;margin:20px 0 6px}.empty>.flex{justify-content:center}.empty button{margin:12px auto 0;display:flex}
+#scrim{display:none;position:fixed;inset:0;z-index:9}
+[hidden]{display:none!important}
+@media(min-width:1151px){#app.noright #right{display:none}}
+@media(min-width:801px){#app.noleft #left{display:none}}
+@media(max-height:835px){:root{--header:58px}.block{padding:16px 0}.plot{height:64px}.legend{margin-top:11px}.question{padding:15px;margin-top:13px}.choice{padding:8px 12px;margin:6px 0}.qtop{margin-bottom:11px}.qfoot{margin-top:11px}.user{margin-bottom:18px}.bot{margin-bottom:10px}#feed{padding-top:20px;padding-bottom:8px}.composerArea{padding-bottom:9px}.composer textarea{min-height:36px}.message{line-height:1.7}.config{margin-top:12px}.route{margin-top:12px}.ssh{height:30px}}
+@media(min-width:1151px) and (max-width:1320px){:root{--left:223px;--right:260px}.content{width:calc(100% - 36px)}.rail{padding:0 18px 15px}.history{font-size:13px}.projectIcon{width:23px}.brand{padding-left:18px}}
+@media(max-width:1150px){#app{--right:0px}#right{display:none;position:fixed;right:0;top:0;bottom:0;width:min(310px,89vw);z-index:10}#app.showright #right,#app.showright #scrim{display:flex}#openright{display:flex!important}.content{width:calc(100% - 36px)}}
+@media(max-width:800px){#app{--left:0px}#left{display:none;position:fixed;left:0;top:0;bottom:0;width:min(269px,88vw);z-index:10}#app.showleft #left,#app.showleft #scrim{display:flex}#openleft{display:flex!important}header{padding:0 13px}.content{width:calc(100% - 28px)}#feed{scrollbar-gutter:auto}.qtop h2{font-size:15px}.choice{padding:10px;gap:10px}.question{padding:14px}.composerArea{padding-bottom:10px}}
+@media(max-width:570px){.desktop,.choice kbd,.crumbs .project,.crumbs .chev{display:none}.topright{gap:8px}h1{font-size:15px}.crumbs{gap:6px}.message,.bubble{font-size:14px}.bubble{max-width:96%}.choice .desc{font-size:12px}.choice .title{font-size:13px}.bothead{gap:7px}.translation{font-size:11px;gap:4px}.qfoot .primary{padding:7px 11px}.qfoot .textbtn{font-size:12px}.tag{font-size:10px}.composer textarea{min-height:40px;font-size:14px}.foot{font-size:10.5px}.modalBody{padding:15px}.online{font-size:0;gap:0}.user{margin-bottom:18px}#feed{padding-top:18px}.qtop{gap:7px}.model{font-size:12px}.question{padding:12px}}
+
+#setup{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#f6f8f9;overflow:hidden;color:#1b2b33;font-size:14px}
+#setup nav{height:70px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;flex:none}
+#setup .logo{font-size:22px}.vline{height:21px;margin:0 10px;border-left:1px solid #e0e6e7}
+#setup .btn{padding:8px 14px;font-weight:500}#setup .faint{color:#74828a;font-size:13px}
+.scaffold{display:grid;grid-template-columns:242px minmax(0,1fr);flex:1;min-height:0}.destList{border-right:1px solid var(--line);background:#fff;display:flex;flex-direction:column;padding:27px 15px 16px}
+.destList h3{font-size:13px;color:#6d7b83;font-weight:500;padding:0 10px;margin-bottom:15px}
+.node{display:flex;align-items:center;gap:11px;text-align:left;width:100%;padding:13px 12px;border-radius:10px;margin-bottom:6px}
+.node:hover{background:var(--bg)}.node.on{background:#e6f4f0;color:#087568}.node.on small{color:#498279}.node>svg{color:#6d7c84}.node.on>svg{color:var(--teal)}
+.node strong,.node small{display:block}.node strong{font-weight:600;font-size:14px}.node small{font:12px/1.5 Consolas,monospace;margin-top:3px}
+.addNode{margin-top:10px;width:100%;background:transparent!important;border:1px dashed #ccd8da;color:#56666f}.addNode:hover{border-color:var(--teal);color:var(--teal)}
+.thisPC{border-top:1px solid var(--line);padding:19px 6px 4px;gap:12px}
+.icoTile{width:36px;height:36px;display:grid;place-items:center;background:#f0f4f5;border-radius:10px;color:#63757f}
+.settingsWrap{width:calc(100% - 80px);max-width:1080px;margin:0 auto;padding:clamp(25px,5.2vh,62px) 0 30px}
+.setupIntro{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:26px}
+.setupIntro h1{font-size:26px;letter-spacing:-.65px;margin-bottom:5px}.setupIntro p{color:var(--muted);font-size:14px}
+.scene{position:relative;display:flex;align-items:center;gap:8px;padding:8px 13px;background:#fff;border:1px solid #dfe6e7;border-radius:9px;font-size:13px;color:#51636b;white-space:nowrap}
+.scene select{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.scene:focus-within{outline:2px solid #afe0d8}
+.settingCols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(322px,1fr);gap:23px;align-items:start}
+.setupCard{background:white;border:1px solid #e0e6e8;box-shadow:0 2px 5px #102f3d04;border-radius:16px;overflow:hidden}
+.formBody{padding:25px 28px 24px}.setupCard h2{font-weight:600;font-size:16px;display:flex;align-items:center;gap:9px}.setupCard h2 svg{color:var(--teal)}
+.field{display:block;font-size:13px;font-weight:500;margin-top:18px;min-width:0}.field>span:first-child{display:flex;align-items:center;gap:6px;margin-bottom:7px}.field input,.field select,.keyPicker{width:100%;height:43px;font-size:14px;font-weight:400;color:#25353c;border:1px solid #d9e0e3;box-shadow:0 1px 2px #15354203;border-radius:8px;background:#fff}
+.field input.mono{font-size:15px}.field input:hover,.keyPicker:hover,.field select:hover{border-color:#91bcb7}
+.field input[aria-invalid=true]{border-color:#d15e40}.errorMsg{display:block;color:#bb442c;font-size:12px;line-height:1.6;margin-top:4px}
+.field .errorMsg:empty{display:none}
+.fieldRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,23%);gap:16px}
+.inputIcon{display:block;position:relative}.inputIcon svg{position:absolute;top:13px;left:13px;color:#839099;pointer-events:none}.inputIcon input{padding-left:39px}
+.authMethods{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:18px}.authItem{display:flex;gap:10px;align-items:center;border:1px solid #dce3e5;border-radius:9px;padding:12px 13px;font-size:14px;text-align:left}
+.authItem.chosen{border-color:var(--bright);background:#f0faf7;color:#057e70}.authItem:not(.chosen):hover{border-color:#90bcb7}.authItem .radio{margin-left:auto;width:15px;height:15px}.keyPicker{padding:0 12px;display:flex;align-items:center;gap:10px;text-align:left}.keyPicker .mono{font-size:14px}.keyPicker .browse{padding-left:13px;border-left:1px solid var(--line);color:var(--teal);font-size:13px}
+.formDivider{border:none;border-top:1px solid var(--line);margin:24px 0 21px}
+.formTip{margin-top:12px;font-size:12.5px;color:#738289;display:flex;align-items:flex-start;gap:7px;line-height:1.7}.formTip svg{margin-top:3px}
+.formActions{display:flex;align-items:center;justify-content:flex-end;gap:11px;padding:18px 27px;border-top:1px solid #e9eeef;background:#fcfdfd}
+#setup .formActions button{height:40px;padding:0 17px;font-size:14px}.formActions .resetter{margin-right:auto;padding:0!important;color:#63717a}
+#setup .formActions .btn{color:#126f65;border:1px solid #c3d9d6}.formActions .btn:hover{background:#edf8f5}
+.sidecards{display:grid;gap:19px}.verifyCard{padding:22px 22px 21px}.verifyCard h2{font-size:15px}.linkArt{display:flex;position:relative;align-items:center;justify-content:space-between;margin:0 -4px;padding:26px 14px 22px;gap:4px;background:radial-gradient(#a3c9c451 0.8px,transparent 1px);background-size:12px 12px;mask-image:linear-gradient(0deg,transparent,#000 15%,#000 80%,transparent)}
+.linkArt .machineNode{flex:0 0 85px;text-align:center;display:flex;flex-direction:column;align-items:center;min-width:0;gap:5px}.machineNode strong{font-size:13px;font-weight:600}.machineNode small{font-size:11px;font-family:Consolas,monospace;margin-top:-4px;max-width:92px}
+.wire{position:relative;flex:1;min-width:44px;height:1px;border-top:1.4px dashed #6ab9ad;margin:0 -9px 43px;display:grid;place-items:center}.wire:before,.wire:after{content:"";width:5px;height:5px;border-radius:50%;background:#1eab98;position:absolute;top:-3px;left:-1px}.wire:after{left:auto;right:-1px}
+.wire div{position:absolute;top:-13px;border-radius:9px;background:#e5f6f1;color:#108773;padding:6px;border:1px solid white}.wire small{position:absolute;top:19px;letter-spacing:1px;color:#52867e;font-size:10px}
+.stateBadge{color:#687982;background:#f0f4f5;font-size:12px;border-radius:16px;white-space:nowrap;padding:3px 9px;display:flex;align-items:center;gap:6px}.stateBadge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.stateBadge.ok{color:#09806f;background:#e8f7f1}.stateBadge.err{color:#bd482e;background:#fff1ee}.stateBadge.run{color:#996614;background:#fff6e5}
+.checkSteps{border-top:1px solid var(--line);padding-top:20px}
+.step{display:flex;gap:12px;position:relative;align-items:flex-start}.step+.step{margin-top:20px}.step:not(:last-child):after{content:"";position:absolute;top:29px;bottom:-17px;left:12px;border-left:1px dashed #cfdcde}
+.step b{font-weight:600;font-size:13.5px}.step small{display:block;margin-top:2px;line-height:1.6}.step .idx{border-radius:50%;width:25px;height:25px;background:#f3f6f7;display:grid;place-items:center;font-size:12px;color:#75848c;font-weight:600;flex:none}
+.step.ok .idx{background:#e0f5ee;color:#0b907a}.step.err .idx{background:#fee9e4;color:#be5134}.step.run .idx{background:#fff1d8;color:#a06a18}.step.err small{color:#b54729}.step .textbtn{font-size:12px;margin-top:6px;color:var(--teal)}
+.infoNote{display:flex;gap:12px;background:#edf6f4;border:1px solid #d9ebe7;border-radius:13px;padding:17px 18px;color:#226257;font-size:13px;line-height:1.75}.infoNote p{color:#54736f;font-size:12.5px;margin-top:4px}.infoNote>svg{margin-top:2px}.infoNote .textbtn{color:var(--teal);margin-top:6px}
+.fingerprint{padding:14px;border-radius:9px;background:#f0f6f5;margin-bottom:12px;font:13px/1.8 Consolas,monospace;overflow-wrap:anywhere}.fingerprint small{display:block;font:12px/2 "Microsoft YaHei",sans-serif}
+.modalBody .verifyCheck{display:flex;align-items:center;gap:9px;margin:12px 0 0;cursor:pointer}.modalBody .verifyCheck input{width:16px;height:16px;accent-color:#0a8274;margin:0}.mockChip{font-size:12px;display:flex;gap:7px;align-items:center;color:#697b82}
+.gwkey{display:flex;align-items:center;gap:12px;width:100%;padding:15px 12px;border:1px solid var(--line);border-radius:9px;margin-top:9px;text-align:left}.gwkey:hover{background:var(--tint)}
+#setup .removeNode{padding:5px;height:27px;width:27px;color:#87949a}.removeNode:hover{color:#c84234!important}.miniMenu{display:none}
+@media(max-height:865px) and (min-width:961px){#setup nav{height:58px}.settingsWrap{padding-top:23px}.setupIntro{margin-bottom:19px}.formBody{padding:21px 24px 18px}.formDivider{margin:19px 0 16px}.field,.authMethods{margin-top:14px}.formActions{padding:14px 22px}.verifyCard{padding:20px}.sidecards{gap:15px}.linkArt{padding-top:20px;padding-bottom:18px}.step+.step{margin-top:16px}.formTip{margin-top:9px}.authItem{padding:10px 12px}}
+@media(max-width:1300px){.settingsWrap{width:calc(100% - 54px)}.scaffold{grid-template-columns:210px minmax(0,1fr)}.destList{padding:22px 11px 15px}.settingCols{gap:17px}}
+@media(max-width:1100px){.scaffold{grid-template-columns:1fr}.destList{display:none}.settingsWrap{width:calc(100% - 42px)}.miniMenu{display:flex!important}}
+@media(max-width:830px){.settingCols{grid-template-columns:1fr}.settingsWrap{max-width:610px;padding-top:22px}.sidecards{gap:14px}.setupIntro p{font-size:13px}.setupIntro h1{font-size:22px}#setup nav{height:58px;padding:0 15px}.formBody{padding:20px}.mockChip{font-size:12px}.setupIntro{margin-bottom:17px}.formActions{padding:15px 18px}.verifyCard{scroll-margin-top:12px}.formDivider{margin:19px 0 16px}.field{margin-top:15px}}
+@media(max-width:600px){.settingsWrap{width:calc(100% - 24px);padding-top:18px}.navTrail,.mockChip .optional,.mockChip svg{display:none}#setup .logo{font-size:18px;gap:6px}#setup .logo svg{width:27px}.formBody{padding:17px 15px}.formActions{padding:13px;gap:7px}#setup .formActions button{padding:0 12px;font-size:13px}.fieldRow{grid-template-columns:minmax(0,1fr) 80px;gap:10px}.scene{padding:7px;gap:5px;font-size:12px}.scene .optional,.authItem>svg{display:none}.authItem{padding:10px;gap:4px;font-size:13px}.setupIntro p{font-size:12px}.setupIntro{align-items:flex-start;gap:7px;flex-wrap:wrap}.setupIntro h1{font-size:21px;margin-bottom:1px}.setupIntro .scene{margin-top:1px}.field input,.field select{height:40px}.keyPicker .mono{font-size:13px}.setupCard h2{font-size:15px}.inputIcon svg{top:11px}.miniMenu{font-size:12px}.verifyCard{padding:18px}#setup .btn{padding:7px 10px}#setup nav>.flex{gap:6px}}
+
+.inputIcon input:first-child{padding-left:12px}
+@media(max-height:815px) and (min-width:831px){.setupIntro{margin-bottom:14px}.settingsWrap{padding-top:16px}.setupIntro h1{font-size:23px;margin-bottom:2px}.field input,.keyPicker{height:39px}.inputIcon svg{top:11px}.field>span:first-child{margin-bottom:5px}.formActions{padding:12px 21px}.formDivider{margin:16px 0}.field,.authMethods{margin-top:12px}.formBody{padding:18px 22px}.step+.step{margin-top:13px}.sidecards{gap:13px}.infoNote{padding:13px 15px}}
+
+
+.miniAdmin{display:none}.quickGroup{display:grid;gap:20px;min-width:0}.quick .settingCols{grid-template-columns:minmax(0,1.45fr) minmax(326px,1fr)}
+.quick .formBody,.pcCard{padding:26px 28px}.quick .formBody h2{font-size:16px}
+.entryBar{display:flex;gap:10px;margin:20px 0 12px}.entryBar input{flex:1;min-width:0;font:17px/1.4 Consolas,monospace;height:48px;padding:0 15px}.entryBar button{padding:0 23px;font-size:15px}
+.quickTip{margin-top:9px}.quickTip small{color:#748389}.quickTip .flex{gap:5px}
+.pcRows{margin:14px 0 17px}.pcRows .row{padding:11px 0;border-bottom:1px solid #eef1f2;font-size:14px}.pcRows .row span{color:#687981}.pcRows b{font-weight:500}.pcRows code{padding:2px 7px}
+.machineFoot{font-size:13px;color:#73818a;display:flex;align-items:flex-start;gap:7px;line-height:1.75}.machineFoot svg{color:#198b7d;margin-top:3px}.response{display:flex;align-items:center;gap:9px;font-size:13px;background:#e9f6f2;color:#157763;border-radius:8px;padding:11px 13px;margin-top:16px}.response.problem{background:#fff1ec;color:#ac4925}.pcAdmin{margin:4px 0 14px}
+.quick .wire{border-top:1px dashed #71b8ac}.quick .linkArt{padding-left:22px;padding-right:22px}.quick .verifyCard{padding:23px 25px}.quick .settingCols{align-items:start}
+.quick .infoNote{padding:16px 19px}.quick .step+.step{margin-top:19px}.quick .verifyCard h2{font-size:16px}.quick .step b{font-size:14px}
+@media(max-width:1100px){.miniAdmin{display:inline-flex!important}.pcAdmin{display:none}}
+@media(max-width:830px){.quick .settingCols{grid-template-columns:1fr}.quickGroup{display:contents}.quick .pcCard{order:3}.quick .verifyCard{padding:17px 18px}.quick .formBody,.pcCard{padding:20px}.quick .linkArt{padding:14px 18px}.quick .step+.step{margin-top:11px}.quick .checkSteps{padding-top:13px}}
+@media(max-width:600px){.quick .mockChip{display:flex;font-size:11px}.quick .miniAdmin{font-size:11px}.quick nav>.flex{gap:4px!important}.quick .formBody,.pcCard{padding:16px}.entryBar input{font-size:15px;padding:0 10px;height:43px}.entryBar button{font-size:14px;padding:0 15px}.quick .infoNote{padding:12px 15px}.miniAdmin{font-size:12px}.miniAdmin svg{display:none}.quick .setupIntro p{font-size:12px}.quick .setupIntro{margin-bottom:11px}}
+
+
+</style></head>
+<body>
+<section id="setup" hidden></section>
+<div id="app">
+<div id="scrim" data-act="closepanel"></div>
+<aside id="left"></aside>
+<main>
+<header class="row" id="top"></header>
+<div id="feed" class="scroll"><div class="content" id="conversation" aria-live="polite"></div></div>
+<div class="composerArea" id="editor"><div class="content">
+<div class="composer">
+<textarea id="prompt" rows="1" aria-label="消息输入" placeholder="给 Claude 发送消息…" maxlength="4000"></textarea>
+<div class="row"><div class="flex" id="toolbar"></div><div class="flex" id="actions"></div></div>
+</div>
+<div class="foot">交互原型 · 所有数据均为模拟，消息仅留在本页</div>
+</div></div>
+</main>
+<aside id="right"></aside>
+</div>
+<dialog id="dialog" aria-labelledby="mtitle"></dialog><div id="toast" hidden role="status"></div>
+<script>
+/*
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+const icons={"arrow-left":"<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />","arrow-right":"<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />","arrow-up-right":"<path d=\"M7 7h10v10\" />\n  <path d=\"M7 17 17 7\" />","arrow-up":"<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\" />\n  <path d=\"m3.3 7 8.7 5 8.7-5\" />\n  <path d=\"M12 22V12\" />","chart-no-axes-column":"<path d=\"M5 21v-6\" />\n  <path d=\"M12 21V3\" />\n  <path d=\"M19 21V9\" />","check":"<path d=\"M20 6 9 17l-5-5\" />","chevron-down":"<path d=\"m6 9 6 6 6-6\" />","chevron-right":"<path d=\"m9 18 6-6-6-6\" />","chevrons-up-down":"<path d=\"m7 15 5 5 5-5\" />\n  <path d=\"m7 9 5-5 5 5\" />","circle-alert":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\" />\n  <line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\" />","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />","circle-plus":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M8 12h8\" />\n  <path d=\"M12 8v8\" />","corner-down-left":"<path d=\"M20 4v7a4 4 0 0 1-4 4H4\" />\n  <path d=\"m9 10-5 5 5 5\" />","edit":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />\n  <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />","file-key":"<path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M4 12v6\" />\n  <path d=\"M4 14h2\" />\n  <path d=\"M9.65 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />","file-search":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <circle cx=\"11.5\" cy=\"14.5\" r=\"2.5\" />\n  <path d=\"M13.3 16.3 15 18\" />","files":"<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />\n  <path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />\n  <path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />","fingerprint":"<path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" />\n  <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" />\n  <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" />\n  <path d=\"M2 12a10 10 0 0 1 18-6\" />\n  <path d=\"M2 16h.01\" />\n  <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" />\n  <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" />\n  <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" />\n  <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" />","flask-conical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" />\n  <path d=\"M6.453 15h11.094\" />\n  <path d=\"M8.5 2h7\" />","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" />","folder":"<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />","forward":"<path d=\"m15 17 5-5-5-5\" />\n  <path d=\"M4 18v-2a4 4 0 0 1 4-4h12\" />","git-branch":"<path d=\"M15 6a9 9 0 0 0-9 9V3\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />","info":"<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 16v-4\" />\n  <path d=\"M12 8h.01\" />","inspect":"<path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" />\n  <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" />","key-round":"<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" />\n  <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />","key":"<path d=\"m2 21 9.6-9.6\" />\n  <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" />\n  <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" />","languages":"<path d=\"m5 8 6 6\" />\n  <path d=\"m4 14 6-6 2-3\" />\n  <path d=\"M2 5h12\" />\n  <path d=\"M7 2h1\" />\n  <path d=\"m22 22-5-10-5 10\" />\n  <path d=\"M14 18h6\" />","link-2":"<path d=\"M9 17H7A5 5 0 0 1 7 7h2\" />\n  <path d=\"M15 7h2a5 5 0 1 1 0 10h-2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\" />","list-checks":"<path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />","list":"<path d=\"M3 5h.01\" />\n  <path d=\"M3 12h.01\" />\n  <path d=\"M3 19h.01\" />\n  <path d=\"M8 5h13\" />\n  <path d=\"M8 12h13\" />\n  <path d=\"M8 19h13\" />","lock-keyhole":"<circle cx=\"12\" cy=\"16\" r=\"1\" />\n  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />\n  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />","menu":"<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />","message-square":"<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\" />","monitor-cog":"<path d=\"M12 17v4\" />\n  <path d=\"m14.305 7.53.923-.382\" />\n  <path d=\"m15.228 4.852-.923-.383\" />\n  <path d=\"m16.852 3.228-.383-.924\" />\n  <path d=\"m16.852 8.772-.383.923\" />\n  <path d=\"m19.148 3.228.383-.924\" />\n  <path d=\"m19.53 9.696-.382-.924\" />\n  <path d=\"m20.772 4.852.924-.383\" />\n  <path d=\"m20.772 7.148.924.383\" />\n  <path d=\"M22 13v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7\" />\n  <path d=\"M8 21h8\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />","monitor":"<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />","network":"<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" />\n  <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" />\n  <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" />\n  <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" />\n  <path d=\"M12 12V8\" />","panel-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />","panel-right":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />","pencil-line":"<path d=\"M13 21h8\" />\n  <path d=\"m15 5 4 4\" />\n  <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />","plug-zap":"<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\" />\n  <path d=\"m2 22 3-3\" />\n  <path d=\"M7.5 13.5 10 11\" />\n  <path d=\"M10.5 16.5 13 14\" />\n  <path d=\"m18 3-4 4h6l-4 4\" />","plus":"<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />","route":"<path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\" />\n  <circle cx=\"18\" cy=\"19\" r=\"3\" />\n  <circle cx=\"6\" cy=\"5\" r=\"3\" />","search":"<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />","send":"<path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" />\n  <path d=\"M20.7 3.3 9.34 14.66\" />","server":"<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" />\n  <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />","settings-2":"<path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />\n  <path d=\"m9 12 2 2 4-4\" />","shield-off":"<path d=\"m2 2 20 20\" />\n  <path d=\"M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71\" />\n  <path d=\"M9.309 3.652A12.3 12.3 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a10 10 0 0 1-.08 1.264\" />","sliders-horizontal":"<path d=\"M10 5H3\" />\n  <path d=\"M12 19H3\" />\n  <path d=\"M14 3v4\" />\n  <path d=\"M16 17v4\" />\n  <path d=\"M21 12h-9\" />\n  <path d=\"M21 19h-5\" />\n  <path d=\"M21 5h-7\" />\n  <path d=\"M8 10v4\" />\n  <path d=\"M8 12H3\" />","user-round":"<circle cx=\"12\" cy=\"8\" r=\"5\" />\n  <path d=\"M20 21a8 8 0 0 0-16 0\" />","user":"<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" />\n  <circle cx=\"12\" cy=\"7\" r=\"4\" />","verified":"<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />","x":"<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}
+const $=id=>document.getElementById(id), app=$('app'), D=$('dialog')
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const icon=(name,cl='')=>`<svg class="i ${cl}" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" fill="none">${icons[name]}</svg>`
+const ib=(act,ico,title,id='')=>`<button class="icon" data-act="${act}" title="${title}" aria-label="${title}" ${id?'id="'+id+'"':''}>${icon(ico)}</button>`
+const btn=(act,label,cl='btn')=>`<button data-act="${act}" class="${cl}">${label}</button>`
+const mark=`<svg width="32" height="32" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="10" fill="#087b6e"/><path d="M9 11l6 6-6 6M19 11h7l-4 13c-1 3-4 4-8 3" stroke="white" stroke-width="3.1" stroke-linejoin="round" stroke-linecap="round"/></svg>`
+const star=`<svg width="24" height="24" viewBox="0 0 30 30" aria-hidden="true">${[0,28,57,89,115,149,174,203,234,261,289,321].map((a,i)=>`<path d="M13.2 15L${i%2?14:13} ${i%3?1:2}l3 -0.5L16.8 15Z" transform="rotate(${a} 15 15)" fill="#d57450"/>`).join('')}<circle cx="15" cy="15" r="3.3" fill="#d57450"/></svg>`
+const fmt=n=>n.toLocaleString('en-US'),now=()=>new Date().toTimeString().slice(0,5)
+const people=[['林舟','LZ','成员','WIN-DEV-01'],['陈越','CY','成员','WIN-DEV-02'],['管理员','AD','管理员','OPS-01']]
+const projects=[['JustLove',0,'main'],['UI Toolkit',0,'dev'],['Atlas',1,'main'],['Gateway',2,'main']]
+const options=[
+['虚拟化列表','只渲染可见区域的物品，减少控件数量和内存占用。','Virtualize the list','Render only visible items to reduce widget count and memory usage.'],
+['分帧加载','将物品分批创建，减轻单帧渲染压力。','Load in batches','Create items across multiple frames to avoid frame spikes.'],
+['先做性能分析','先采集滚动时的耗时数据，再决定优化方向。','Profile first','Measure scrolling performance before choosing an approach.']]
+const initial=[
+[0,'优化背包列表滚动性能','今天','帮我看看背包列表滚动时为什么会卡顿，有哪些优化方案？','目前 `InventoryPanel.cpp` 在打开背包时一次性创建了所有物品控件。物品较多时，布局计算和渲染开销会明显增加。','`InventoryPanel.cpp` creates every item widget when the inventory opens. Larger inventories increase layout and rendering costs.',24680],
+[0,'修复角色移动时的抖动','今天','角色移动时出现抖动，先帮我查一下原因。','角色的位置在物理更新和每帧更新中各写入一次。建议只保留物理更新，渲染时使用插值。','Both physics and tick update the position. Keep the physics update and interpolate for rendering.',15420],
+[0,'分析关卡加载耗时','今天','分析一下进入主关卡时的耗时。','测试样例里，贴图的同步加载占用了 320 ms。可以先检查首屏以外的资源是否可以延迟加载。','In this example, synchronous texture loading takes 320 ms. Check which off-screen assets can be deferred.',8200],
+[0,'重构技能冷却逻辑','昨天','能把技能冷却逻辑合并吗？','可以把冷却的起止时间集中在技能组件中，界面只订阅剩余时间。','Keep cooldown timing in the ability component and let the UI subscribe to the remaining time.',12840],
+[0,'检查存档兼容性','昨天','旧版本存档应该怎么兼容？','保留旧格式读取器，并用样例存档验证迁移前后的字段。','Keep the legacy reader and verify field migrations with sample saves.',6620],
+[0,'整理 UI 组件目录','昨天','按职责整理组件目录。','可以按基础组件、业务面板和编辑器工具三个目录分类。','Group components into primitives, panels and editor tools.',9420],
+[0,'排查打包失败原因','近 7 天','打包失败先看哪条错误？','先从日志中找到第一条编译错误，最后的打包退出码只表示任务失败。','Locate the first compile error before the final packaging exit code.',5320],
+[0,'梳理输入映射','近 7 天','帮我梳理输入映射。','按移动、交互、界面三个上下文划分映射。','Separate movement, interaction, and UI mappings.',4810],
+[1,'统一按钮的悬停状态','今天','整理一下按钮悬停样式。','建议统一背景色和焦点描边，保留键盘焦点提示。','Use consistent hover colors and keep a visible keyboard focus ring.',3250],
+[2,'地图资源分包策略','今天','按区域拆分地图资源。','按区域划分资源包，将公共材质移到共享目录。','Split map bundles by region, with shared materials in a common directory.',13860],
+[2,'地形材质预览','昨天','检查预览材质。','样例材质缺少法线贴图。','The preview material lacks a normal map.',4800],
+[3,'检查入口节点状态','今天','显示入口节点状态。','两个模拟入口均可用。入口由客户端选择，出口由开发机的统一策略决定。','Both simulated endpoints are available. Clients choose an ingress while egress follows the development host policy.',5620]]
+const chats=initial.map(([pid,title,day,u,zh,en,tok],id)=>({id,pid,title,day,msg:[{u},{zh,en,time:'14:32',files:!id}],tok,pending:!id,choice:0,draft:'',model:'Claude Sonnet'}))
+let uid=0,pid=0,c=chats[0],auto=true,guard=true,seq=chats.length,query='',searching=false,entry='gateway-a.example.test',egress='统一出口 A',timer
+const admin=()=>uid===2,visible=()=>projects.map((p,i)=>i).filter(i=>projects[i][1]===uid)
+function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2800)}
+function modal(title,body,wide=false){D.className=wide?'wide':'';D.innerHTML=`<div class="modalHead row"><h2 id="mtitle">${title}</h2>${ib('dismiss','x','关闭')}</div><div class="modalBody">${body}</div>`;if(!D.open)D.showModal()}
+const actions=(act,title='保存')=>`<div class="actions">${btn('dismiss','取消')}${btn(act,title,'primary')}</div>`
+function left(){
+ const u=people[uid]
+ $('left').innerHTML=`<div class="brand row"><div class="logo flex">${mark}JustCode</div>${ib('left','panel-left','收起侧栏')}</div>
+ <div class="padded"><button class="workspace" data-act="projects"><span class="projectIcon">${icon('box')}</span><span class="grow cut">${projects[pid][0]}</span>${icon('chevrons-up-down','s muted')}</button>
+ ${btn('new',icon('plus')+'<span class="grow" style="text-align:left">新建会话</span><small>Alt N</small>','primary new')}
+ ${searching?`<div class="searchwrap">${icon('search','s')}<input id="search" placeholder="搜索当前项目" value="${esc(query)}">${ib('search','x','取消搜索')}</div>`:btn('search',icon('search')+'搜索会话','nav')}
+ ${btn('usage',icon('chart-no-axes-column')+'用量统计','nav')}${admin()?btn('manage',icon('shield-check')+'管理中心','nav'):''}</div>
+ <div class="sessions scroll" id="list"></div>
+ <div class="bottomnav">${btn('settings',icon('settings-2')+'网关设置','nav')}
+ <button class="profile" data-act="account" title="切换演示身份"><span class="avatar">${u[1]}</span><span class="grow"><span class="accountname">${u[0]}</span> <span class="tag">${u[2]}</span><small style="display:block">切换演示身份</small></span>${icon('chevrons-up-down','s muted')}</button></div>`
+ list();if($('search'))$('search').oninput=e=>{query=e.target.value;list()}
+}
+function list(){
+ $('list').innerHTML=['今天','昨天','近 7 天'].map(day=>{
+ const items=chats.filter(x=>x.pid===pid&&x.day===day&&x.title.toLowerCase().includes(query.trim().toLowerCase()))
+ return items.length?`<div class="section">${day}</div>`+items.map(x=>btn('chat:'+x.id,icon('message-square')+`<span class="cut">${esc(x.title)}</span>${x.pending?'<span class="dot unread"></span>':''}`,'history '+(x===c?'active':''))).join(''):''}).join('')||'<div class="section">没有匹配的会话</div>'
+}
+function topbar(){
+ $('top').innerHTML=`<div class="crumbs">${ib('left','panel-left','打开侧栏','openleft')}<button class="flex project" data-act="projects">${icon('folder','s')}${projects[pid][0]}</button>${icon('chevron-right','chev s dim')}<h1 class="cut">${esc(c.title)}</h1></div>
+ <div class="flex topright"><button class="online" data-act="connection" title="连接详情"><span class="dot glow" style="background:${actualRoute()==='双向正常'?'#18ac80':'#b58a47'}"></span>${actualRoute()}</button>${ib('more','ellipsis','会话操作')}${ib('right','panel-right','会话概览','openright')}</div>`
+ $('openleft').hidden=!app.classList.contains('noleft')&&innerWidth>800;$('openright').hidden=!app.classList.contains('noright')&&innerWidth>1150
+}
+function toolbar(){
+ $('toolbar').innerHTML=ib('extra','circle-plus','快捷操作')+btn('model',icon('box','s')+c.model+icon('chevron-down','s'),'flex model')
+ $('actions').innerHTML=btn('check',icon(guard?'shield-check':'shield-off','s')+`<span class="desktop">${guard?'发送前检查':'检查已关闭'}</span>`,'textbtn '+(guard?'green':''))+`<button class="icon send" id="send" data-act="send" aria-label="发送消息">${icon('arrow-up','l')}</button>`
+ input()
+}
+function input(){let t=$('prompt');$('send').disabled=!t.value.trim();c.draft=t.value;t.style.height='auto';t.style.height=t.scrollHeight+'px'}
+function chart(){
+ let series=c.tok?[3,7,5,12,11,20,18,12,14,23,31,30,21,18,30,39,38,30,32,28,32,49,57,48,46,51,42,36,38,52,55,64,68,61,57,69,73]:Array(37).fill(0)
+ if(c.tok)series=series.map((n,i)=>Math.max(2,Math.round((n+4*Math.sin(c.id+i*.86))*Math.min(1,c.tok/11000))))
+ const line=series.map((n,i)=>(i?'L':'M')+(i*6.5+2)+','+(81-n)).join(' ')
+ return `<svg class="plot" viewBox="0 0 242 86" preserveAspectRatio="none" role="img" aria-label="会话每轮用量趋势，演示数据"><defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#30b79c" stop-opacity=".26"/><stop offset="1" stop-color="#30b79c" stop-opacity=".015"/></linearGradient></defs>${[13,36,59,81].map(y=>`<path d="M1 ${y}H241" stroke="#dfe8e8" stroke-dasharray="3 4"/>`).join('')}<path d="${line} V81 H2 Z" fill="url(#fade)"/><path d="${line}" fill="none" stroke="#0b9681" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.1"/><circle cx="236" cy="${81-series.at(-1)}" r="5.4" fill="#c6eee6"/><circle cx="236" cy="${81-series.at(-1)}" r="3.2" fill="#0a917d"/></svg>`
+}
+function route(){return `<div class="route"><div class="machine"><div class="symbol">${icon('monitor','l')}</div><div class="grow"><b>工作机</b><small>${people[uid][3]} · Windows</small></div><span class="dot"></span></div>
+ <div class="ssh">${icon('lock-keyhole','s')} SSH 隧道 <span style="opacity:.45">·</span> ${actualRoute()==='双向正常'?'42 ms':actualRoute()}</div>
+ <div class="machine"><div class="symbol">${icon('server','l')}</div><div class="grow"><b>开发机</b><small>Ubuntu 24.04 LTS</small></div><span class="tag good">只读</span></div></div>`}
+const switcher=(a,v,label)=>`<button class="switch ${v?'on':''}" data-act="${a}" role="switch" aria-checked="${v}" aria-label="${label}"></button>`
+function right(){
+ let n=Math.round(c.tok*.7795)
+ $('right').innerHTML=`<div class="railTop row"><h2>会话概览</h2>${ib('right','panel-right','收起概览')}</div><div class="rail scroll">
+ <section class="block"><div class="row"><h3>本次用量</h3>${btn('usage','详情 '+icon('chevron-right','s'),'textbtn')}</div>
+ <div class="metric">${fmt(c.tok)} <span>Tokens</span></div>${chart()}
+ <div class="chartlabels"><span>会话开始</span><span>现在</span></div>
+ <div class="legend"><div><small><i class="point"></i>输入</small><b>${fmt(n)}</b></div><div><small><i class="point out"></i>输出</small><b>${fmt(c.tok-n)}</b></div></div></section>
+ <section class="block"><div class="row"><h3>连接路径</h3>${btn('connection','详情 '+icon('chevron-right','s'),'textbtn')}</div>${route()}</section>
+ <section class="block"><h3>智能辅助</h3>
+ <div class="config">${icon('languages')}<span class="grow">自动翻译为中文</span>${switcher('auto',auto,'自动翻译为中文')}</div>
+ <div class="config">${icon('shield-check')}<span class="grow">发送前检查</span>${switcher('guard',guard,'发送前检查')}</div></section>
+ <section class="block"><h3>当前工作区</h3><div class="config mono" style="margin-top:12px">${icon('folder','s')}D:\\Projects\\${projects[pid][0]}</div><div class="flex mono branch">${icon('git-branch','s')} ${projects[pid][2]}</div></section>
+ </div>`
+}
+function question(en){
+ return `<div class="question"><div class="qtop flex"><span class="glyph">${icon('list-checks')}</span><h2 class="grow">${en?'Which approach should I take?':'你希望采用哪种优化方案？'}</h2><span class="tag">单选</span></div>
+ <div role="group" aria-label="优化方案">${options.map((o,i)=>`<button class="choice ${i===c.choice?'chosen':''}" data-act="pick:${i}" aria-pressed="${i===c.choice}"><span class="radio"></span><span class="grow"><span class="title">${o[en?2:0]} ${i===0?'<span class="tag good">推荐</span>':''}</span><span class="desc">${o[en?3:1]}</span></span><kbd>${i+1}</kbd></button>`).join('')}</div>
+ <div class="row qfoot">${btn('other',icon('pencil-line','s')+'我有其他想法','textbtn')}${btn('choose','确认选择 '+icon('corner-down-left','s'),'primary')}</div></div>`
+}
+function feed(end=false){
+ const f=$('feed'),pos=f.scrollTop
+ $('conversation').innerHTML=c.msg.map((m,i)=>{
+ if(m.u!==undefined)return `<div class="user"><div class="bubble">${esc(m.u)}</div></div>`
+ const en=m.en&&(m.original??!auto)
+ return `<article class="bot"><div class="bothead flex">${star}<b>Claude</b><span class="timestamp">${m.time}</span>
+ ${m.en?btn('translate:'+i,icon('languages','s')+(en?'原文<span class="sep"></span>查看中文':'已翻译<span class="sep"></span>查看原文'),'translation'):''}</div>
+ ${m.files?`<details class="tools" ${m.expanded?'open':''}><summary class="flex" data-act="files">${icon('files','s')}已读取 3 个文件${icon('chevron-right','s chev')}</summary><div class="file">InventoryPanel.cpp<br>InventoryItemWidget.cpp<br>InventoryPanel.h</div></details>`:''}
+ <div class="message">${esc(en?m.en:m.zh).replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>')}</div>
+ ${c.pending&&m.files?question(en):''}
+ </article>`}).join('')||`<div class="empty"><div class="flex">${mark}</div><h2>在 ${projects[pid][0]} 中开始会话</h2><p class="muted">输入一条消息，或试试下面的示例。</p>${btn('sample','体验方案选择 '+icon('arrow-right','s'))}</div>`
+ f.scrollTop=end?f.scrollHeight:pos
+}
+function render(){ prompt.placeholder='给 Claude 发送消息…';left();topbar();$('prompt').value=c.draft;toolbar();right();feed();$('feed').scrollTop=0}
+function closepanel(){app.classList.remove('showright','showleft')}
+function go(x){if(!x||!visible().includes(x.pid))return;c=x;pid=x.pid;query='';searching=false;D.close();closepanel();render()}
+function push(u,zh,en){c.msg.push({u},{zh,en,time:now()});c.tok+=Math.max(40,Math.round((u.length+zh.length)*1.8));if(c.msg.length===2)c.title=u.slice(0,24);c.draft='';$('prompt').value='';input();topbar();list();right();feed(true)}
+function sample(){c.msg=initial[0].slice(3,4).map(u=>({u}));c.msg.push({zh:initial[0][4],en:initial[0][5],time:now(),files:true});c.title=initial[0][1];c.pending=true;c.choice=0;c.tok=initial[0][6];c.draft='';render()}
+function send(){
+ let u=$('prompt').value.trim();if(!u)return
+ if(guard&&/-----BEGIN [\w ]*PRIVATE KEY-----|(?:api[_-]?key|password|口令|密码)\s*[:=：]\s*\S+|sk-[\w-]{16,}/i.test(u)){modal('发现疑似凭证','<div class="notice">草稿留在工作机，未提交。请移除密钥、密码或私钥内容后再检查。</div>'+btn('edit','返回编辑','primary'));return}
+ c.pending=false;prompt.placeholder='给 Claude 发送消息…';push(u,'本页已模拟接收你的消息。当前处于离线预览，未连接 Claude，也没有修改工作机文件。','This is an offline preview. No message was sent to Claude and no files were changed.')
+}
+
+
+
+let ingressIPs=["192.0.2.10","192.0.2.11"]
+function usage(scope='chat'){
+ let all=chats.filter(x=>scope==='project'?x.pid===pid:scope==='mine'?visible().includes(x.pid):x.id===c.id)
+ let n=all.reduce((a,b)=>a+b.tok,0),v=all.reduce((a,b)=>a+Math.round(b.tok*.7795),0)
+ modal('用量统计',`<div class="tabs">${['当前会话','当前项目','我的全部项目'].map((t,i)=>btn('stats:'+['chat','project','mine'][i],t,['chat','project','mine'][i]===scope?'sel':'')).join('')}</div>
+ <div class="metric">${fmt(n)} <span>Tokens</span></div><div class="legend"><div><small>输入</small><b>${fmt(v)}</b></div><div><small>输出</small><b>${fmt(n-v)}</b></div><div><small>会话</small><b>${all.length}</b></div></div>
+ <hr><p>模拟的输入和输出 Token 合计，不代表订阅剩余额度或账单。</p>${all.map(x=>`<div class="row"><span class="cut">${esc(x.title)}</span><b>${fmt(x.tok)}</b></div>`).join('')}`)
+}
+function manage(tab='projects'){
+ if(!admin())return
+ let total=chats.reduce((a,x)=>a+x.tok,0)
+ let body=`<div class="tabs">${['全部项目','全部会话','工作机登记','网络策略'].map((t,i)=>btn('admin:'+['projects','chats','devices','net'][i],t,['projects','chats','devices','net'][i]===tab?'sel':'')).join('')}</div>`
+ if(tab==='devices')body+=machineTable()
+ else if(tab==='net')body+=`<p>开发机统一管理允许的入口与出口。工作机只能选择获准的入口，无法指定出口。</p><label>入口 A · gateway-a.example.test<input id="ip0" value="${ingressIPs[0]}"></label><label>入口 B · gateway-b.example.test<input id="ip1" value="${ingressIPs[1]}"></label><label>开发机出口策略<select id="egress">${['统一出口 A','统一出口 B'].map((v,i)=>`<option value="${v}" ${v===egress?'selected':''}>${v} · 198.51.100.${20+i}</option>`).join('')}</select></label><div class="notice">仅预览管理流程，仅接受 192.0.2.1 至 192.0.2.254 的示例地址，不会建立连接。真实策略需通过独立管理通道发布。</div>${actions('savepolicy','应用到演示')}`
+ else{
+ body+=`<div class="row"><b>${projects.length} 个项目 · ${chats.length} 个会话</b><span class="muted">${fmt(total)} Tokens</span></div><p>管理员可查看全部项目和会话。查看内容会产生审计记录，不能代替成员批准工作机操作。</p><div class="scroll"><table class="gridtable"><thead><tr>${(tab==='projects'?['项目','所有者','工作机','会话','Tokens','']:['会话','项目','所有者','Tokens','']).map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>`
+ if(tab==='projects')body+=projects.map(([p,id],i)=>{let a=chats.filter(x=>x.pid===i);return `<tr><td><b>${p}</b></td><td>${people[id][0]}</td><td>${people[id][3]}</td><td>${a.length}</td><td>${fmt(a.reduce((s,x)=>s+x.tok,0))}</td><td>${btn('inspect:'+i,'查看','textbtn green')}</td></tr>`}).join('')
+ else body+=chats.map(x=>`<tr><td>${esc(x.title)}</td><td>${projects[x.pid][0]}</td><td>${people[projects[x.pid][1]][0]}</td><td>${fmt(x.tok)}</td><td>${btn('audit:'+x.id,'只读查看','textbtn green')}</td></tr>`).join('')
+ body+='</tbody></table></div>'}
+ modal('管理中心',body,true)
+}
+const audits=[]
+function menu(type){
+ if(type==='settings')return setupShow()
+ if(type==='connection')return connectionDetails()
+ if(type==='account')modal('切换演示身份',`<p>以下身份只用于体验权限差异。正式环境由独立登录决定角色。</p>${people.map((u,i)=>btn('user:'+i,`<span class="avatar">${u[1]}</span><span class="grow">${u[0]} · ${u[2]}</span>${i===uid?icon('check'):''}`,'nav')).join('')}<div class="notice">普通成员只看到自己的项目。选择管理员后，可在「管理中心」查看全部项目与会话。</div>`)
+ if(type==='projects')modal('切换项目',`<p>当前身份 · ${people[uid][0]}</p>${visible().map(i=>btn('project:'+i,icon('folder')+`<span class="grow">${projects[i][0]}</span>${i===pid?icon('check'):''}`,'nav')).join('')}${admin()?'<hr>'+btn('manage','管理全部项目','primary'):''}`)
+ if(type==='extra')modal('快捷操作',btn('sampleNew',icon('list-checks')+'在新会话中体验方案选择','nav')+btn('insert',icon('file-search')+'插入代码检查示例','nav')+btn('connection',icon('network')+'查看连接路径','nav'))
+ if(type==='check')modal('发送前检查',`<div class="row">本机凭证检查 ${switcher('guard',guard,'发送前检查')}</div><p>此原型只用本地规则演示拦截疑似密码、密钥和私钥。不会外发输入，也不会判断账号风险。正式版的强制策略由管理员维护。</p>${btn('demoCheck','试用虚构凭证样例','btn')}`)
+ if(type==='model')modal('选择演示模型',`<p>仅切换预览显示名称，不产生请求。</p>${['Claude Sonnet','Claude Opus','Claude Haiku'].map((m,i)=>btn('modelSet:'+i,icon('box')+`<span class="grow">${m}</span>${c.model===m?icon('check'):''}`,'nav')).join('')}`)
+ if(type==='more')modal('会话操作',btn('rename',icon('pencil-line')+'重命名会话','nav')+btn('usage',icon('chart-no-axes-column')+'本次用量','nav')+btn('sampleNew',icon('list-checks')+'在新会话中体验选项菜单','nav'))
+}
+let entries=[entry,entry,entry],prefs=[[true,true],[true,true],[true,true]]
+function run(action){
+ const [a,b]=action.split(':'),n=Number(b)
+ if((!setup.hidden||admin()&&['unpair','confirmUnpair'].includes(a))&&quickAction(a,n))return
+ if(!setup.hidden&&!['dismiss','admin','savepolicy','manage','audit','read','inspect'].includes(a))return setupAction(a,n)
+ if(['projects','account','settings','connection','extra','more','model','check'].includes(a))return menu(a)
+ switch(a){
+ case 'dismiss':D.close();break
+ case 'closepanel':closepanel();break
+ case 'left':app.classList.toggle(innerWidth<=800?'showleft':'noleft');topbar();break
+ case 'right':app.classList.toggle(innerWidth<=1150?'showright':'noright');topbar();break
+ case 'search':query='';searching=!searching;left();$('search')?.focus();break
+ case 'new':{const x={id:seq++,title:'新会话',pid,msg:[],day:'今天',draft:'',tok:0,choice:0,model:c.model};chats.unshift(x);go(x);$('prompt').focus();break}
+ case 'user':if(people[n]){prefs[uid]=[auto,guard];uid=n;entry=entries[n];[auto,guard]=prefs[n];go(chats.find(x=>visible().includes(x.pid)));toast('演示身份已切换为 '+people[uid][0]);if(admin())manage()}break
+ case 'project':go(chats.find(x=>x.pid===n));break
+ case 'chat':go(chats.find(x=>x.id===n));break
+ case 'usage':usage();break
+ case 'stats':usage(b);break
+ case 'manage':manage();break
+ case 'admin':manage(b);break
+ case 'savepolicy':if(admin()){
+ const values=[$('ip0').value.trim(),$('ip1').value.trim()]
+ if(values[0]===values[1]||values.some(ip=>!/^192\.0\.2\.[1-9]\d{0,2}$/.test(ip)||Number(ip.split('.')[3])>254)){
+ let warning=D.querySelector('.notice');warning.style.color='#aa472f';warning.textContent='请填写两个不同的示例 IP，范围为 192.0.2.1 至 192.0.2.254。';return}
+ ingressIPs=values;egress=$('egress').value;D.close();for(const group of deviceLists)for(const d of group)if(d.route>=0&&d.host!==values[d.route]){d.host=values[d.route];d.trusted=false} if(!setup.hidden)setupShow(slot);toast('已更新模拟网络策略')}break
+ case 'inspect':if(admin())modal(projects[n][0]+' · 会话',chats.filter(x=>x.pid===n).map(x=>btn('audit:'+x.id,icon('message-square')+esc(x.title),'nav')).join('')+'<hr>'+btn('manage','返回管理中心'));break
+ case 'audit':if(admin())modal('查看会话内容',`<p>以管理员身份只读查看。访问事由将进入本页的模拟审计记录。</p><label>查看事由<select id="why"><option>排查成员反馈</option><option>核对用量差异</option><option>合规检查</option></select></label>${actions('read:'+n,'确认查看')}`);break
+ case 'read':if(admin()&&$('why')){let x=chats.find(y=>y.id===n);audits.push([now(),x.id,$('why').value]);modal('只读会话 · '+esc(x.title),`<p>${projects[x.pid][0]} · ${people[projects[x.pid][1]][0]} · 本页模拟审计 #${audits.length}</p>`+x.msg.map(m=>`<div class="notice" style="overflow-wrap:anywhere"><b>${m.u?'成员':'Claude'}</b><br>${esc(m.u||m.zh)}</div>`).join('')+btn('admin:chats','返回全部会话'))}break
+ case 'rename':modal('重命名会话',`<label>会话名称<input id="name" maxlength="48" value="${esc(c.title)}"></label>`+actions('renamed'));break
+ case 'renamed':if($('name').value.trim()){c.title=$('name').value.trim();D.close();topbar();list()}break
+ case 'modelSet':c.model=['Claude Sonnet','Claude Opus','Claude Haiku'][n];D.close();toolbar();break
+ case 'files':c.msg.find(m=>m.files).expanded=!c.msg.find(m=>m.files).expanded;break
+ case 'auto':auto=!auto;chats.filter(x=>visible().includes(x.pid)).forEach(x=>x.msg.forEach(m=>delete m.original));right();feed();break
+ case 'guard':guard=!guard;right();toolbar();if(D.open)menu('check');break
+ case 'translate':{let m=c.msg[n];m.original=!(m.original??!auto);feed();break}
+ case 'pick':if(c.pending){c.choice=n;feed();document.querySelector('.chosen')?.focus({preventScroll:true})}break
+ case 'other':$('prompt').placeholder='输入你的方案，发送后将替代选项…';$('prompt').focus();break
+ case 'choose':if(c.pending){let i=c.choice;c.pending=false;push(options[i][0],['我会先梳理物品控件的复用逻辑，再用虚拟化列表替换一次性创建。下一步可以预览修改。','我会将物品创建拆分为多个批次，并检查每一帧的耗时。','我会先比较不同物品数量下的帧耗时，再定位主要瓶颈。'][i],['I’ll review widget reuse and plan a virtualized list. You can preview the changes next.','I’ll split widget creation into batches and check frame timing.','I’ll measure frame time at different item counts before identifying the bottleneck.'][i]);$('prompt').placeholder='给 Claude 发送消息…'}break
+ case 'insert':case 'demoCheck':D.close();if(a==='demoCheck'){guard=true;right();toolbar()}$('prompt').value=a==='insert'?'请检查当前项目的 Git 差异，先不要修改文件。':'password=EXAMPLE_ONLY';input();$('prompt').focus();break
+ case 'edit':D.close();$('prompt').focus();break
+ case 'send':send();break
+ case 'sampleNew':run('new');sample();break
+ case 'sample':sample();break
+ }
+}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(el)run(el.dataset.act);else if(e.target===D){let r=D.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)D.close()}})
+$('prompt').oninput=input
+document.addEventListener('keydown',e=>{
+ if(e.isComposing||D.open||!setup.hidden)return
+ if(e.key==='Escape'){closepanel();if(searching)run('search');return}
+ if(e.altKey&&e.code==='KeyN'){e.preventDefault();run('new');return}
+ if(e.target===$('prompt')&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();return}
+ if(e.target.closest('input,textarea')||e.ctrlKey||e.altKey||!c.pending)return
+ if(['1','2','3'].includes(e.key))run('pick:'+(+e.key-1))
+ if(e.key==='Enter'&&(e.target===document.body||e.target.closest('.choice'))){e.preventDefault();run('choose')}
+})
+window.addEventListener('resize',()=>{closepanel();topbar()})
+// The full gateway state is initialized before the first render.
+
+
+const setup=$('setup')
+const mockKeys=['~\\.ssh\\id_ed25519','~\\.ssh\\justcode_dev','~\\.ssh\\workstation']
+const defaultDevice=(i=0)=>({name:i?'备用开发机':'主开发机',host:ingressIPs[i],port:'22',user:'justcode',key:0,auth:'key',trusted:false,route:i})
+const deviceLists=people.map(()=>[defaultDevice(),defaultDevice(1)])
+const activeIndex=[0,0,0],scenarios=['正常连接','主机指纹变化','密钥验证失败','连接超时']
+let slot=0,form,phase='idle',scenario=0,checkSeq=0
+const configs=()=>deviceLists[uid]
+const fpA='SHA256:W7Zge1s8D7Nk6r5fPAKq3vM1bJHuX2z4yRE0ctop6iY',fpB='SHA256:DYum4adYxwjo8zEVqR09c57Kcm2gTOzxIaeHtbisXBo'
+function diagram(type){
+ const id=type?'serverArt':'deviceArt'
+ return `<svg width="81" height="66" viewBox="0 0 92 74" aria-hidden="true">
+ <defs><linearGradient id="${id}" x1=".1" y1="0" x2=".7" y2="1"><stop stop-color="#5ccfbc"/><stop offset="1" stop-color="#119481"/></linearGradient><linearGradient id="${id}t" x2=".7" y2="1"><stop stop-color="#e8f9f6"/><stop offset="1" stop-color="#97ded2"/></linearGradient></defs>
+ <ellipse cx="46" cy="61" rx="34" ry="7" fill="#117666" opacity=".08"/>
+ ${type?[26,13,0].map(y=>`<g transform="translate(0 ${y})"><path d="M14 20L46 5 78 20V30Q78 32 75 33L46 47 17 33Q14 32 14 30Z" fill="url(#serverArt)" stroke="#158675" stroke-width=".8"/><path d="M46 35L78 20V30Q78 32 75 33L46 47Z" fill="#177e72"/><path d="M14 20L46 5 78 20 46 35Z" fill="url(#serverArtt)" stroke="#429b90" stroke-width=".8"/><path d="M20 27l9 4" stroke="#e0fffc" stroke-width="2" stroke-linecap="round"/><path d="M59 34l13-6" stroke="#81dfcf" stroke-width="2" stroke-linecap="round"/></g>`).join(''):`<path d="M19 54L43 43 72 56 48 69Z" fill="#8cc9c2"/><path d="M19 52L43 41 72 54 48 66Z" fill="url(#deviceArtt)" stroke="#67b6a9"/><path d="M39 37V54L51 59V40" fill="#56b8ac" stroke="#369b8d"/><path d="M14 8L22 4Q23 3 26 4L78 21Q81 22 81 26V56L74 61Z" fill="url(#deviceArtt)" stroke="#258f80"/><path d="M14 8L71 26Q74 27 74 30V59Q74 62 71 61L15 44Q12 43 12 40V11Q12 8 14 8Z" fill="#187a71"/><path d="M16 13L70 30V55L16 39Z" fill="url(#deviceArt)"/><path d="M27 23l6 7-6 3m10 4l10 3" stroke="white" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`}</svg>`
+}
+function setupShow(index=activeIndex[uid]){
+ closepanel();D.close();checkSeq++;slot=index;scenario=0;phase='idle';form={...(configs()[slot]||{name:'',host:'',user:'justcode',port:'22',auth:'key',key:0,route:-1,trusted:false})}
+ app.hidden=true;setup.hidden=false;paintSetup()
+}
+function leaveSetup(){checkSeq++;D.close();setup.hidden=true;app.hidden=false;render();if(location.hash==='#settings')location.hash='chat'}
+function nodeButtons(){
+ return configs().map((dev,i)=>btn('device:'+i,icon('server')+`<div class="grow"><strong class="cut">${esc(dev.name)}</strong><small class="cut">${esc(dev.host)}</small></div>${i===activeIndex[uid]?'<span class="dot" title="当前入口"></span>':''}`,'node '+(slot===i?'on':''))).join('')+btn('device:'+configs().length,icon('plus','s')+'添加开发机','btn addNode')
+}
+function field(id,title,placeholder,ico,limit=48){
+ return `<label class="field"><span>${title}</span><span class="inputIcon">${ico?icon(ico):''}<input id="dev-${id}" aria-describedby="error-${id}" autocomplete="off" spellcheck="false" ${id==='port'?'inputmode="numeric"':''} class="${['host','port','user'].includes(id)?'mono':''}" maxlength="${limit}" placeholder="${placeholder}" value="${esc(form[id])}"></span><span role="alert" class="errorMsg" id="error-${id}"></span></label>`
+}
+function paintSetup(){
+ setup.innerHTML=`<nav><div class="flex">${btn('listDevices',icon('menu'),'icon miniMenu')}<div class="logo flex">${mark}JustCode</div><span class="flex navTrail"><span class="vline"></span>网关设置</span></div>
+ <div class="flex" style="gap:16px"><span class="mockChip">${icon('flask-conical','s')}离线预览<span class="optional">· 模拟数据</span></span>${btn('back',icon('arrow-left','s')+'返回会话')}</div></nav>
+ <div class="scaffold"><div class="destList"><h3 class="row">我的开发机 <span class="tag">${configs().length}</span></h3>
+ <div class="grow scroll">${nodeButtons()}</div><div class="thisPC flex"><div class="icoTile">${icon('monitor','l')}</div><div><small>当前工作机</small><h3>${people[uid][3]}</h3></div></div></div>
+ <div class="scroll" id="setupScroll"><div class="settingsWrap">
+ <div class="setupIntro"><div><h1>开发机入口</h1><p>配置工作机通过 SSH 访问开发机的地址和身份。</p></div>
+ <label class="scene">${icon('sliders-horizontal','s')}<span class="optional">演示场景</span><strong id="simName" style="font-weight:600">${scenarios[scenario]}</strong>${icon('chevron-down','s')}<select aria-label="演示场景" id="scenario">${scenarios.map((s,i)=>`<option value="${i}">${s}</option>`).join('')}</select></label></div>
+ <div class="settingCols"><div class="setupCard">
+ <div class="formBody">
+ <h2>${icon('network','l')}连接信息</h2>
+ ${field('name','入口名称','例如 主开发机','',32)}
+ <div class="fieldRow">${field('host','开发机 IP 或域名','例如 192.0.2.10','globe',253)}${field('port','SSH 端口','22','',5)}</div>
+ ${field('user','SSH 用户名','开发机上的 Linux 用户名','user-round',64)}
+ <hr class="formDivider">
+ <h2>${icon('key-round','l')}身份验证</h2>
+ <div id="authPanel"></div>
+ </div><div class="formActions">
+ ${btn('resetDevice',icon('rotate-ccw','s')+'重置','resetter textbtn')}
+ ${btn('testSSH',icon('plug-zap','s')+'测试连接')}
+ ${btn('applySSH','保存并使用','primary')}</div></div>
+ <div class="sidecards"><div class="setupCard verifyCard" id="verifyCard"><div class="row"><h2>连接验证</h2><div id="statusPill" class="stateBadge"></div></div>
+ <div class="linkArt"><div class="machineNode">${diagram(false)}<strong>工作机</strong><small>${people[uid][3]}</small></div><div class="wire"><div>${icon('lock-keyhole','s')}</div><small>SSH</small></div><div class="machineNode">${diagram(true)}<strong>开发机</strong><small class="cut" id="hostBadge"></small></div></div>
+ <div class="checkSteps" aria-live="polite" id="steps"></div></div>
+ <div class="infoNote">${icon('shield-check','l')}<div><strong>首次连接需要核对指纹</strong><p>请通过开发机控制台获取主机指纹。确认一致后，再验证工作机的 SSH 身份。</p>${btn('fpHelp','如何查看指纹 '+icon('arrow-up-right','s'),'textbtn')}</div></div>
+ <div class="flex muted" style="justify-content:center;font-size:12px;gap:6px">${icon('route','s')}开发机出口 · ${egress} · 只读${admin()?btn('admin:net','管理','textbtn green'):''}</div>
+ </div></div></div></div></div>`
+ if(installQuick())return
+ authPanel()
+ for(const k of ['name','user','host','port']){
+ const el=$('dev-'+k)
+ el.oninput=()=>{form[k]=el.value.trim();$('error-'+k).textContent='';el.removeAttribute('aria-invalid');if(k!=='name')invalidate();else verifyView()}
+ }
+ $('scenario').onchange=e=>{scenario=Number(e.target.value);$('simName').textContent=scenarios[scenario];invalidate()}
+ verifyView()
+}
+function authPanel(){
+ $('authPanel').innerHTML=`<div class="authMethods">${['SSH 密钥','SSH Agent'].map((s,i)=>`<button class="authItem ${(i===0)===(form.auth==='key')?'chosen':''}" aria-pressed="${(i===0)===(form.auth==='key')}" data-act="auth:${i}">${icon(i?'fingerprint':'key-round')}${s}<span class="radio"></span></button>`).join('')}</div>
+ ${form.auth==='key'?`<div class="field"><span>私钥文件</span><button class="keyPicker" data-act="chooseKey">${icon('file-key','muted')}<span class="mono cut grow">${mockKeys[form.key]}</span><span class="browse flex">${icon('folder-open','s')}选择</span></button></div><div class="formTip">${icon('info','s')}仅展示工作机上的示例路径，不读取或上传私钥。</div>`:`<div class="notice">使用工作机 SSH Agent 中已加载的密钥签名。开发机不获得 Agent 访问权限。</div><div class="formTip">${icon('info','s')}仅模拟 Agent 验证，不访问工作机服务。</div>`}`
+}
+function invalidate(){checkSeq++;phase='idle';verifyView()}
+function verifyView(){
+ const p=phase,busy=['tcp','fp','login'].includes(p)
+ const state={idle:['未测试',''],tcp:['连接中','run'],fp:['核对中','run'],confirm:['待确认','run'],login:['验证中','run'],ok:['验证通过','ok'],mismatch:['已阻止','err'],fail:['验证失败','err'],timeout:['连接超时','err']}[p]
+ $('statusPill').textContent=state[0];$('statusPill').className='stateBadge '+state[1];$('hostBadge').textContent=form.host||'待填写';$('hostBadge').title=form.host
+ const stat=p==='idle'?['','','']:p==='tcp'?['run','','']:p==='timeout'?['err','','']:p==='mismatch'?['ok','err','']:['fp','confirm'].includes(p)?['ok','run','']:['ok','ok',p==='ok'?'ok':p==='login'?'run':'err']
+ const labels=['网络连通性','开发机指纹','SSH 身份验证']
+ const msg=[
+ ['检查 IP 和 SSH 端口是否可达','正在连接开发机…','入口可达 · 42 ms（模拟）','请检查地址、端口和网络设置。'],
+ ['核对开发机的主机公钥',p==='confirm'?'请核对首次连接的主机指纹。':'正在核对主机指纹…','ED25519 主机指纹一致','主机指纹已变化，已停止登录。请通过可信渠道重新核实。'],
+ [form.auth==='key'?'验证登录用户名与工作机密钥':'验证工作机 Agent 签名','正在验证 SSH 登录…','工作机身份已验证（模拟）','登录被拒绝。请核对用户名与对应的公钥。']]
+ $('steps').innerHTML=stat.map((s,i)=>`<div class="step ${s}"><span class="idx">${s==='ok'?icon('check','s'):s==='err'?icon('x','s'):i+1}</span><div><b>${labels[i]}</b><small>${msg[i][['','run','ok','err'].indexOf(s)]}</small>${i===1&&['mismatch','confirm','ok','fail'].includes(p)?btn('fingerprint',p==='confirm'?'核对指纹':'查看指纹','textbtn'):''}</div></div>`).join('')
+ const test=setup.querySelector('[data-act="testSSH"]'),save=setup.querySelector('[data-act="applySSH"]')
+ test.disabled=busy;test.innerHTML=icon('plug-zap','s')+(busy?'测试中…':'测试连接')
+ save.disabled=busy||['mismatch','fail','timeout'].includes(p)
+}
+function checkData(){
+ const h=form.host.toLowerCase(),validIP=/^\d+(\.\d+){3}$/.test(h)&&h.split('.').every(n=>+n<=255&&String(+n)===n)
+ const hostname=h.length<=253&&h.split('.').every(part=>/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(part))&&/[a-z]/.test(h.split('.').at(-1))
+ let invalid=null
+ for(const [k,reason] of Object.entries({
+ name:!form.name?'请填写入口名称':configs().some((x,i)=>i!==slot&&x.name===form.name)?'该入口名称已存在':'',
+ host:!validIP&&!hostname?'请填写 IPv4 地址或域名，不含协议、路径和端口。':'',
+ port:!/^[1-9]\d{0,4}$/.test(form.port)||+form.port>65535?'请输入 1–65535':'',
+ user:!/^[a-z_][a-z0-9_.-]{0,63}$/i.test(form.user)?'请填写有效的 SSH 用户名':''
+ })){
+ $('error-'+k).textContent=reason;$('dev-'+k).setAttribute('aria-invalid',!!reason)
+ if(reason&&!invalid)invalid=k
+ }
+ if(invalid)$('dev-'+invalid).focus()
+ return !invalid
+}
+function showFP(){
+ const mismatch=phase==='mismatch',pending=phase==='confirm'
+ modal(mismatch?'开发机指纹已变化':pending?'确认开发机身份':'开发机指纹',`<p>${esc(form.host)}:${esc(form.port)} · ED25519 · 模拟指纹</p>
+ ${mismatch?`<div class="fingerprint"><small>上次信任的指纹</small>${fpA}</div>`:''}
+ <div class="fingerprint"><small>开发机返回的指纹</small>${mismatch?fpB:fpA}</div>
+ <p>${mismatch?'当前指纹与记录不一致。可能是主机重装或地址发生变化。本次登录已阻止。':pending?'请与开发机管理控制台提供的主机指纹逐字核对。无法核实请取消。':'仅为演示数据，不会写入工作机的信任文件。'}</p>
+ ${pending?`<label class="verifyCheck"><input type="checkbox" id="verified">我已核对指纹，确认一致（模拟）</label><div class="actions">${btn('dismiss','取消')}<button class="primary" disabled id="accept" data-act="acceptFP">继续验证</button></div>`:btn('dismiss','关闭')}`)
+ if(pending)$('verified').onchange=()=>{$('accept').disabled=!$('verified').checked}
+}
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+function setPhase(p){phase=p;verifyView()}
+async function testSSH(){
+ if(!checkData())return
+ const seq=++checkSeq
+ setPhase('tcp')
+ if(innerWidth<=830)$('verifyCard').scrollIntoView({block:'start',behavior:'smooth'})
+ await delay(420);if(seq!==checkSeq)return
+ if(scenario===3){setPhase('timeout');return}
+ setPhase('fp');await delay(400);if(seq!==checkSeq)return
+ if(scenario===1){setPhase('mismatch');showFP();return}
+ const prev=configs()[slot]
+ if(!prev?.trusted||prev.host!==form.host||prev.port!==form.port){
+ setPhase('confirm');showFP();return
+ }
+ login()
+}
+async function login(){
+ const seq=++checkSeq;setPhase('login');await delay(470);if(seq!==checkSeq)return;setPhase(scenario===2?'fail':'ok')
+ if(innerWidth<=830)setup.querySelector('.formActions').scrollIntoView({block:'center',behavior:'smooth'})
+}
+function setupAction(a,n){
+ switch(a){
+ case 'back':leaveSetup();break
+ case 'device':setupShow(n);break
+ case 'listDevices':modal('我的开发机',nodeButtons());break
+ case 'resetDevice':setupShow(slot);break
+ case 'auth':form.auth=n?'agent':'key';authPanel();invalidate();break
+ case 'chooseKey':modal('选择工作机密钥','<p>仅提供虚构的路径，不会打开文件系统。</p>'+mockKeys.map((k,i)=>btn('selectKey:'+i,icon('file-key')+'<span class="mono grow">'+k+'</span>'+(form.key===i?icon('check'):''),'gwkey')).join(''));break
+ case 'selectKey':form.key=n;D.close();authPanel();invalidate();break
+ case 'fpHelp':modal('如何核对开发机指纹',`<p>从独立、可信的开发机控制台查看 SSH 主机公钥指纹。Ubuntu 上使用默认 ED25519 主机密钥时，可在控制台运行这一条只读命令。</p><div class="fingerprint">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</div><p>核对密钥类型与完整 SHA256 指纹。不要使用工作机的个人密钥指纹。若不一致，取消连接并确认开发机是否更换过密钥。</p>${btn('dismiss','知道了','primary')}`);break
+ case 'testSSH':testSSH();break
+ case 'fingerprint':showFP();break
+ case 'acceptFP':if(phase==='confirm'&&$('verified')?.checked){D.close();login()}break
+ case 'applySSH':
+ if(!checkData())return
+ if(phase!=='ok'){if(phase==='confirm')showFP();else modal('先验证连接','<p>完成主机指纹核对和工作机身份验证后，才能使用这个入口。测试仅在页面内模拟。</p>'+actions('startTest','开始测试'));return}
+ if(registry()&&!registry().allowed){modal('工作机已撤销','<p>请先返回快速连接，使用新配对码重新登记。</p>');return}
+ form.trusted=true
+ if(form.host!==ingressIPs[form.route])form.route=-1
+ configs()[slot]={...form};activeIndex[uid]=slot;entry=entries[uid]=form.host
+ if(!registry())devices.push({host:form.host.toLowerCase(),port:form.port,pc:people[uid][3],id:pcId(),user:uid,allowed:true,last:'刚刚',up:'待检查',down:'待检查'})
+ quick=true;setupShow(slot);connectNow();break
+ case 'startTest':D.close();testSSH();break
+ }
+}
+function connectionDetails(){
+ const dev=configs()[activeIndex[uid]],ip=dev.route>=0?ingressIPs[dev.route]:dev.host
+ modal('连接详情',route()+`<hr><div class="row"><span class="muted">入口名称</span>${esc(dev.name)}</div><div class="row"><span class="muted">开发机地址</span><span class="cut mono">${esc(ip)}:${esc(dev.port)}</span></div><div class="row"><span class="muted">SSH 用户名</span>${esc(dev.user)}</div><div class="row"><span class="muted">出口</span>${egress}</div><div class="row"><span class="muted">项目</span>${projects[pid][0]}</div><div class="notice">这是离线预览，所有连接、指纹和验证结果均为模拟。工作机无法修改开发机配置。</div>${btn('settings','网关设置','btn')}`)
+}
+
+let quick=true
+function actualRoute(){
+ const target=configs()[activeIndex[uid]]
+ const d=devices.find(d=>d.user===uid&&d.host===target.host.toLowerCase()&&d.port===target.port)
+ if(!d)return '未登记'
+ if(!d.allowed)return '已撤销'
+ if(d.up==='身份异常')return '指纹异常'
+ if(d.up!=='通过'||d.down!=='通过')return '通道未就绪'
+ return '双向正常'
+}
+const devices=people.map((p,i)=>({user:i,pc:p[3],id:'JC-0'+(i+1)+'7A',host:ingressIPs[0],port:'22',allowed:true,last:['今天 09:28','昨天 18:09','今天 08:51'][i],up:'通过',down:i===1?'失败':'通过'}))
+const modes=['正常连接','正向连接失败','反向回连失败','主机指纹变化','配对码过期']
+const registry=()=>devices.find(d=>d.user===uid&&d.host===form.host.toLowerCase()&&d.port===form.port)
+const pcId=()=>devices.find(d=>d.user===uid).id
+const refreshTime=()=>new Date().toLocaleTimeString('zh-CN',{hour12:false})
+function touch(up,down){
+ const r=registry();if(!r||!r.allowed)return
+ r.last='今天 '+refreshTime();r.up=up;r.down=down
+}
+function installQuick(){
+ const body=setup.querySelector('.formBody'),sel=$('scenario')
+ setup.classList.toggle('quick',quick)
+ const intro=setup.querySelector('.setupIntro')
+ if(!quick){
+ body.querySelector('h2').outerHTML=`<div class="row"><h2>${icon('network')}高级 SSH 设置</h2>${btn('mode','返回快速连接','textbtn green')}</div>`
+ return false
+ }
+ intro.querySelector('h1').textContent='连接开发机'
+ intro.querySelector('p').textContent='输入开发机地址，JustCode 会自动检查双向通道。'
+ sel.innerHTML=modes.map((s,i)=>`<option value="${i}">${s}</option>`).join('')
+ $('simName').textContent=modes[0]
+ body.innerHTML=`<div class="row"><h2>${icon('globe','l')}开发机地址</h2>${btn('mode',icon('settings-2','s')+'高级设置','textbtn green')}</div>
+ <div class="entryBar"><input aria-label="开发机 IP 或域名" autocomplete="off" autocapitalize="off" spellcheck="false" id="dev-host" maxlength="253" placeholder="输入 IP 或域名" value="${esc(form.host)}">${btn('connectNow','连接 '+icon('arrow-right'),'primary')}</div>
+ <div class="errorMsg" id="quickError" role="alert"></div>
+ <div class="row quickTip"><small class="flex">${icon('lock-keyhole','s')}SSH · 端口 ${esc(form.port)}</small><small id="recognition"></small></div>
+ <div id="connectResult" role="status"></div>`
+ const card=body.parentElement
+ card.querySelector('.formActions').remove()
+ card.insertAdjacentHTML('afterend',`<div class="setupCard pcCard">
+ <div class="row"><h2>${icon('monitor','l')}当前工作机</h2><span class="tag good">本机</span></div>
+ <div class="pcRows"><div class="row"><span>设备名称</span><b>${people[uid][3]}</b></div><div class="row"><span>设备编号</span><code>${pcId()}</code></div><div class="row"><span>操作系统</span><b>Windows</b></div><div class="row"><span>最近检查</span><b id="recentTry"></b></div></div>
+ <div class="machineFoot">${icon('shield-check','s')}<span>首次配对后，开发机会登记本机身份和连接状态。</span></div></div>`)
+ const group=document.createElement('div');group.className='quickGroup'
+ card.before(group);group.append(card,card.nextElementSibling)
+ setup.querySelector('.verifyCard h2').textContent='双向通道检查'
+ setup.querySelector('.infoNote').innerHTML=icon('link-2','l')+`<div><strong>首次连接需要配对</strong><p>新工作机只需验证一次配对码。之后输入开发机地址就能连接。</p>${btn('how','查看配对说明 '+icon('arrow-up-right','s'),'textbtn')}</div>`
+ setup.querySelector('.destList .grow.scroll').insertAdjacentHTML('afterend',btn('previewAdmin',icon('monitor-cog')+'管理端预览','nav pcAdmin'))
+ const host=$('dev-host')
+ host.oninput=()=>{form.host=host.value.trim();resetQuick()}
+ host.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();connectNow()}}
+ sel.onchange=()=>{scenario=Number(sel.value);$('simName').textContent=modes[scenario];resetQuick()}
+ setup.querySelector('.mockChip').insertAdjacentHTML('beforebegin',btn('previewAdmin',icon('monitor-cog','s')+'管理端','textbtn miniAdmin'))
+ quickState()
+ return true
+}
+function resetQuick(){checkSeq++;phase='idle';$('quickError').textContent='';$('dev-host').removeAttribute('aria-invalid');quickState()}
+function quickState(){
+ const r=registry(),p=phase,busy=['verify','up','down'].includes(p)
+ const errors={wrong:'开发机指纹已变化，连接已阻止。请从可信管理端核对。',forward:'无法连接开发机，请检查地址和 SSH 端口。',reverse:'正向连接成功，反向回连失败。工作机工具暂不可用。',expired:'配对码已过期，请重新获取。'}
+ const passed=p==='ready',bad=!!errors[p],state=passed?3:['verify','wrong','expired'].includes(p)?0:['up','forward'].includes(p)?1:['down','reverse'].includes(p)?2:-1
+ $('hostBadge').textContent=form.host||'待填写';$('hostBadge').title=form.host
+ $('recognition').textContent=r?.allowed?'本机已登记':r?'配对已撤销':'首次连接需配对'
+ $('recentTry').textContent=r?.last||'暂无记录'
+ $('statusPill').textContent=passed?'双向正常':busy?'检查中':bad?'未通过':'待检查'
+ $('statusPill').className='stateBadge '+(bad?'err':passed?'ok':busy?'run':'')
+ const b=setup.querySelector('[data-act=connectNow]');b.disabled=busy
+ b.innerHTML=(busy?'检查中':passed?'进入会话':bad?'重试':'连接')+icon('arrow-right','s')
+ const steps=[['设备身份','核对开发机指纹和工作机登记信息','开发机与工作机身份已确认'],['正向通道','工作机 → 开发机 · SSH 会话','工作机 → 开发机 · 42 ms'],['反向通道','开发机 → 工作机 · 工具回连','开发机 → 工作机 · 46 ms']]
+ $('steps').innerHTML=steps.map(([t,s,d],i)=>{
+ const cls=i<state?'ok':i===state?bad?'err':'run':''
+ return `<div class="step ${cls}"><span class="idx">${cls==='ok'?icon('check','s'):cls==='err'?icon('x','s'):i+1}</span><div><b>${t}</b><small>${cls==='ok'?d:cls==='err'?'未通过 · '+s:cls==='run'?'正在检查…':s}</small></div></div>`
+ }).join('')
+ $('connectResult').innerHTML=bad?`<div class="response problem">${icon('circle-alert')}${errors[p]}</div>`:passed?`<div class="response">${icon('circle-check')}双向通道验证通过，本机已登记。</div>`:''
+}
+let demoCounter=0,token=null,expiryTimer
+function showInvite(){
+ const example='DEMO-7K2M-9P4X-'+String(++demoCounter).padStart(4,'0')
+ token={target:JSON.stringify([uid,form.host,form.port]),example,until:Date.now()+300000}
+ modal('首次配对工作机',`<p>${people[uid][3]} → ${esc(form.host)}:${esc(form.port)}<br>请输入由开发机管理端签发的一次性配对码。</p>
+ <label>配对码<input id="pcCode" class="mono" autocomplete="off" maxlength="32" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
+ <div class="notice"><div class="row" style="margin:0"><small>模拟管理端 · 有效期 <span id="seconds">05:00</span></small>${btn('fillPC','填入演示码','textbtn green')}</div><code>${example}</code></div>
+ <div id="codeError" role="alert" class="errorMsg"></div>${actions('submitPC','配对并连接')}`)
+ clearInterval(expiryTimer)
+ expiryTimer=setInterval(()=>{
+ if(!D.open||!$('seconds')||!token){clearInterval(expiryTimer);return}
+ const s=Math.max(0,Math.ceil((token.until-Date.now())/1000))
+ $('seconds').textContent=s?String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'):'已过期'
+ },500)
+ $('pcCode').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();acceptPC()}}
+}
+function acceptPC(){
+ if(!token||!D.open||!$('pcCode'))return
+ if(scenario===4||Date.now()>=token.until){token=null;D.close();phase='expired';quickState();return}
+ if(token.target!==JSON.stringify([uid,form.host,form.port])||$('pcCode').value.toUpperCase().replace(/[-\s]/g,'')!==token.example.replaceAll('-','')){$('codeError').textContent='配对码不匹配或已使用，请重新核对。';return}
+ token=null;D.close()
+ let record=registry()
+ if(!record){record={host:form.host.toLowerCase(),port:form.port,pc:people[uid][3],id:pcId(),user:uid};devices.push(record)}
+ Object.assign(record,{allowed:true,last:'刚刚',up:'待检查',down:'待检查'})
+ connectNow()
+}
+async function connectNow(){
+ if(['verify','up','down'].includes(phase))return
+ if(phase==='ready'&&registry()?.allowed){leaveSetup();return}
+ const h=form.host.toLowerCase()
+ const validIP=/^\d+(\.\d+){3}$/.test(h)&&h.split('.').every(n=>+n<=255&&String(+n)===n)
+ const validDomain=h.length<=253&&h.split('.').every(s=>/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(s))&&/[a-z]/.test(h.split('.').at(-1))
+ if(!validIP&&!validDomain){$('quickError').textContent='请输入 IPv4 地址或域名，不含协议、路径和端口。';$('dev-host').setAttribute('aria-invalid','true');$('dev-host').focus();return}
+ if((!registry()?.allowed||scenario===4)&&scenario!==3){showInvite();return}
+ const seq=++checkSeq
+ const show=p=>{phase=p;quickState()}
+ show('verify');await delay(330);if(seq!==checkSeq)return
+ if(scenario===3){touch('身份异常','未检查');show('wrong');return}
+ show('up');await delay(460);if(seq!==checkSeq)return
+ if(scenario===1){touch('失败','未检查');show('forward');return}
+ show('down');await delay(450);if(seq!==checkSeq)return
+ if(scenario===2){touch('通过','失败');show('reverse');return}
+ if(!registry()?.allowed){resetQuick();return}
+ touch('通过','通过')
+ let i=configs().findIndex(d=>d.host.toLowerCase()===h&&d.port===form.port)
+ if(i<0){i=configs().length;configs().push({...form,host:h,name:'开发机 '+(i+1),route:-1})}
+ activeIndex[uid]=slot=i;configs()[slot].trusted=true;form={...configs()[slot]};entry=entries[uid]=h
+ setup.querySelector('.destList .grow.scroll').innerHTML=nodeButtons();show('ready')
+}
+function machineTable(){
+ const tag=s=>`<span class="tag ${s==='通过'?'good':s==='失败'?'warm':''}">${s}</span>`
+ return `<div class="row"><b>${new Set(devices.map(x=>x.id)).size} 台工作机 · ${devices.filter(d=>d.allowed).length} 条授权</b><span class="tag">模拟记录</span></div><p>按工作机与开发机分别登记。撤销只影响对应设备与入口，其他设备保持不变。</p>
+ <div class="scroll"><table class="gridtable"><thead><tr><th>工作机 / 编号</th><th>开发机入口</th><th>正向</th><th>反向</th><th>最近检查</th><th>授权</th></tr></thead><tbody>${devices.map((d,i)=>`<tr><td><b>${d.pc}</b><br><small>${d.id}</small></td><td class="mono">${esc(d.host)}:${d.port}</td><td>${tag(d.up)}</td><td>${tag(d.down)}</td><td>${d.last}</td><td>${d.allowed?btn('unpair:'+i,'撤销','textbtn green'):'已撤销'}</td></tr>`).join('')}</tbody></table></div>`
+}
+function openDevices(){
+ if(setup.hidden){if(admin())manage('devices');return}
+ modal('管理端预览 · 工作机登记',machineTable()+`<div class="notice">此页仅演示独立管理端的操作，普通工作机无权直接管理其他设备。记录保存在当前页面内。</div>`,true)
+}
+function quickAction(a,n){
+ if(a==='mode'){quick=!quick;scenario=0;phase='idle';checkSeq++;paintSetup()}
+ else if(a==='previewAdmin')openDevices()
+ else if(a==='connectNow')connectNow()
+ else if(a==='fillPC'&&token)$('pcCode').value=token.example
+ else if(a==='submitPC')acceptPC()
+ else if(a==='how')modal('工作机如何配对？','<p>在可信的开发机管理端获取配对码，首次连接时输入。工作机验证开发机身份后，登记独立公钥。之后只需要输入地址。</p><p>在本页切换到备用开发机，即可体验首次配对。演示码仅在当前页面有效，不能用作 Claude 验证码。</p>'+btn('dismiss','知道了','primary'))
+ else if(a==='unpair'&&devices[n]?.allowed)modal('撤销工作机授权',`<p>确定撤销 ${devices[n].pc} 对 ${esc(devices[n].host)}:${devices[n].port} 的配对？再次连接时将需要新配对码。</p>${actions('confirmUnpair:'+n,'确认撤销')}`)
+ else if(a==='confirmUnpair'&&devices[n]?.allowed){
+ const d=devices[n];d.allowed=false
+ for(const conf of deviceLists[d.user])if(conf.host.toLowerCase()===d.host&&conf.port===d.port)conf.trusted=false
+ if(!setup.hidden&&registry()===d){form.trusted=false;if(quick)resetQuick();else invalidate()}
+ openDevices()
+ }else return false
+ return true
+}
+
+render();if(location.hash!=='#chat')setupShow()
+
+
+</script>
+</body></html>
