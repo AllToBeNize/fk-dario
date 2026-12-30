@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App"/>
+    <Compile Include="../maintenance/AdminPasswords.cs" Link="AdminPasswords.cs"/>
+    <Compile Include="../maintenance/Workstation.cs" Link="Workstation.cs"/>
+    <EmbeddedResource Include="../maintenance/foundation.py" LogicalName="foundation.py"/>
+    <EmbeddedResource Include="../maintenance/desktop.py" LogicalName="desktop.py"/>
+    <Compile Remove="LayoutCheck.cs" />
+    <Compile Remove="DesktopClipboardCheck.cs" />
+    <Compile Include="../maintenance/VpsSession.cs" Link="VpsSession.cs"/>
+    <EmbeddedResource Include="../maintenance/provision.py" LogicalName="provision.py"/>
+    <EmbeddedResource Include="../maintenance/network.py" LogicalName="network.py"/>
+    <PackageReference Include="SSH.NET" Version="2026.0.1"/>
+  </ItemGroup>
+</Project>

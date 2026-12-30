@@ -1,0 +1,446 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace JustCode;
+
+public partial class MainWindow : Window
+{
+    private VpsSession? session;
+    private bool busy;
+    private bool permitted;
+    private string? observedPin;
+    private static readonly string KnownHosts = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "Hosts");
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        BuildList();
+        RefreshLogin();
+        Waiting();
+        MaxHeight = SystemParameters.WorkArea.Height;
+        MaxWidth = SystemParameters.WorkArea.Width;
+        Height = Math.Min(Height, MaxHeight);
+    }
+
+    private void AuthChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        bool key = KeyMode.IsChecked == true;
+        KeyPanel.Visibility = key ? Visibility.Visible : Visibility.Collapsed;
+        SecretLabel.Text = key ? "私钥口令（未加密可留空）" : "登录密码";
+        Secret.Clear();
+        RefreshLogin();
+    }
+
+    private void BrowseKey(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "选择 SSH 私钥", CheckFileExists = true };
+        if (dialog.ShowDialog(this) == true) KeyPath.Text = dialog.FileName;
+    }
+
+    private void OpenRegions(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://www.anthropic.com/legal/supported-regions") { UseShellExecute = true });
+        }
+        catch { State.Text = "无法打开浏览器。请在 Anthropic 官网查看支持地区。"; }
+    }
+
+    private void EndpointChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        SshResult.Visibility = Visibility.Collapsed;
+        observedPin = null;
+        Secret.Clear();
+        KeyPath.Clear();
+        InitialExit.Clear();
+        AddressEdited();
+        RefreshLogin();
+        Stage("待连接", Muted);
+        State.Foreground = Muted;
+        State.Text = "先测试 SSH，确认地址和主机指纹。";
+    }
+
+    private async void TestSsh(object sender, RoutedEventArgs e)
+    {
+        if (busy || session != null) return;
+        try
+        {
+            var (host, port) = ReadEndpoint();
+            SetBusy(true, "仅测试 SSH 握手，不提交登录信息…");
+            SshResult.Visibility = Visibility.Collapsed;
+            var (algorithm, pin) = await Task.Run(() => VpsSession.TestHost(host, port));
+            SshResult.Text = $"收到主机指纹   {algorithm}    {pin}";
+            SshResult.Foreground = Amber;
+            SshResult.Visibility = Visibility.Visible;
+            if (observedPin != null && observedPin != pin)
+                throw new SetupException("本次测试的指纹已变化。请先通过服务商控制台核对。");
+            observedPin = pin;
+            if (VpsSession.CheckHost(host, port, pin, () => false, KnownHosts))
+                SshResult.Foreground = Green;
+            State.Text = "SSH 可达，未登录。请在服务商控制台核对指纹，连接时再次确认。";
+            Stage("SSH 可达  ·  未登录", Green);
+        }
+        catch (Exception ex)
+        {
+            State.Text = ex is SetupException ? ex.Message : "未完成 SSH 握手。";
+            State.Foreground = Red;
+            Stage("未连接", Amber);
+        }
+        finally { SetBusy(false); }
+    }
+
+    private (string host, int port) ReadEndpoint()
+    {
+        string host = Host.Text.Trim().Trim('[', ']');
+        if (Uri.CheckHostName(host) == UriHostNameType.Unknown || host.Length == 0)
+            throw new SetupException("请填写 VPS 公网 IP 或域名，不含协议、端口和路径。");
+        if (!int.TryParse(Port.Text, out int port) || port is < 1 or > 65535)
+            throw new SetupException("端口范围是 1 到 65535。");
+        return (host, port);
+    }
+
+    private Login ReadLogin()
+    {
+        var (host, port) = ReadEndpoint();
+        _ = ExpectedIp(InitialExit.Text);
+        string user = Admin.Text.Trim();
+        string key = KeyMode.IsChecked == true ? KeyPath.Text : "";
+        if (!Regex.IsMatch(user, @"^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}$"))
+            throw new SetupException("请检查 SSH 用户名。");
+        if (KeyMode.IsChecked == true && key.Length == 0) throw new SetupException("请选择 SSH 私钥。");
+        bool remember = key.Length == 0 && RememberPassword.IsChecked == true;
+        string secret = Secret.Password;
+        if (key.Length == 0 && secret.Length == 0 && !(remember && storedLogin && !rejectedSavedLogin))
+            throw new SetupException("请填写 SSH 登录密码。");
+        return new Login(host, port, user, key, secret, remember);
+    }
+
+    private bool Verify(string host, int port, string fingerprint) =>
+        observedPin != null && observedPin != fingerprint
+        ? throw new SetupException("指纹与本次 SSH 测试结果不符，连接已停止。")
+        : VpsSession.CheckHost(host, port, fingerprint, () => Dispatcher.Invoke(() =>
+            MessageBox.Show(this,
+                $"首次连接  {host}  /  {port}\n\n{fingerprint}\n\n请在服务商的 VPS 控制台核对主机公钥指纹。\n仅在确认完全一致后选择“是”。",
+                "验证 SSH 主机", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            == MessageBoxResult.Yes), KnownHosts);
+
+    private void ShowProbe(JsonElement data, string host)
+    {
+        updating = true;
+        detected = data;
+        observedAt = DateTime.Now.ToString("HH:mm:ss");
+        string Str(string key) => data.GetProperty(key).GetString() ?? "";
+        string[] addresses = data.GetProperty("addresses").EnumerateArray().Select(x => x.GetString() ?? "").ToArray();
+        var geo = data.GetProperty("geo");
+        var suggestion = data.GetProperty("suggestion");
+        bool located = geo.TryGetProperty("ip", out var ip);
+        string location = located ? $"{ip}  ·  {geo.GetProperty("country")}" : "未定位";
+        Target.Text = host + "   /   " + Str("os") + "   ·   " + Str("arch");
+        ResourcesInfo.Text = $"CPU {data.GetProperty("cpu")} 核     内存 {data.GetProperty("memory")} MiB     可用磁盘 {data.GetProperty("free").GetDouble() / 1024:F1} GiB     " +
+            (data.GetProperty("desktop").GetBoolean() ? "已安装 XFCE" : "未检测到 XFCE") +
+            (data.GetProperty("reboot").GetBoolean() ? "     系统提示待重启" : "");
+        var ingress = data.GetProperty("ingress");
+        var endpoint = ingress.TryGetProperty("ip", out var entry) ? $"{entry}  /  {ingress.GetProperty("port")}" : "未知";
+        NetworkInfo.Text = $"SSH 入口  {host}  /  {Port.Text}    →    VPS 接收地址  {endpoint}\n网卡  {string.Join(" · ", addresses)}     定位出口  {location}";
+        Existing.Text = "当前时区  " + Str("current") + "     语言  " + (Str("lang") is { Length: > 0 } lang ? lang : "未设置") +
+            "     Claude Code（APT）  " + (Str("claude") is { Length: > 0 } version ? version : "未检测到");
+        Recommendation.Text = located ? $"按 {RegionName()} 推荐。每项独立设置，完成后自动复查。" :
+            "未自动定位。请分别选择时区、语言及输入法。";
+        var zones = new Dictionary<string, string> { [""] = "请选择时区" };
+        foreach (var x in data.GetProperty("zones").EnumerateArray()) zones[x.GetString()!] = x.GetString()!;
+        var locales = new Dictionary<string, string> { [""] = "请选择语言" };
+        var inputs = new Dictionary<string, string> { [""] = "请选择输入法" };
+        foreach (var x in data.GetProperty("profiles").EnumerateObject()) locales[x.Name] = x.Value.GetString()!;
+        foreach (var x in data.GetProperty("inputs").EnumerateObject())
+            if (!inputs.ContainsValue(x.Value.GetString()!)) inputs[x.Name] = x.Value.GetString()!;
+        InputBox.ItemsSource = inputs;
+        string im = Value(data.GetProperty("inputs"), Value(suggestion,"locale"));
+        InputBox.SelectedValue = inputs.FirstOrDefault(x => x.Value == im).Key ?? "";
+        Zone.ItemsSource = zones;
+        LocaleBox.ItemsSource = locales;
+        Zone.SelectedValue = suggestion.GetProperty("zone").GetString();
+        LocaleBox.SelectedValue = suggestion.GetProperty("locale").GetString();
+        User.Text = "justcode";
+        permitted = data.GetProperty("privileged").GetBoolean();
+        updating = false;
+        PrepareNetwork(addresses, data.GetProperty("active").GetBoolean());
+        EntryOptions.IsExpanded = false;
+        ResetLink();
+        AcceptState(data);
+        ConnectPage.Visibility = Visibility.Collapsed;
+        ConfigurePage.Visibility = Back.Visibility = Visibility.Visible;
+        ChangeTab(this, new RoutedEventArgs());
+        Primary.Content = "重新检测";
+        Primary.IsDefault = false;
+        Body.ScrollToTop();
+    }
+
+    private void Report(string text)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            LogPanel.Visibility = Visibility.Visible;
+            Log.AppendText($"{DateTime.Now:HH:mm:ss}    {text}" + Environment.NewLine);
+            Log.ScrollToEnd();
+            State.Text = text;
+        });
+    }
+
+    private void SetBusy(bool value, string? label = null)
+    {
+        busy = value;
+        Primary.IsEnabled = !value;
+        DailyPage.IsEnabled = Rail.IsEnabled = !value;
+        if (value) State.Foreground = Ink;
+        Back.IsEnabled = !value;
+        ConnectPage.IsEnabled = !value;
+        ConfigurePage.IsEnabled = !value;
+        Activity.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        if (label != null) State.Text = label;
+    }
+
+    private async void OnPrimary(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        if (DailyTab.IsChecked == true) { await CheckDaily(); return; }
+        bool applying = session != null;
+        try
+        {
+            if (!applying)
+            {
+                Login login = ReadLogin();
+                string host = login.Host;
+                int port = login.Port;
+                bool locate = Geo.IsChecked == true;
+                Secret.Clear();
+                SshResult.Visibility = Visibility.Collapsed;
+                Log.Clear();
+                LogPanel.Visibility = Visibility.Collapsed;
+                Waiting(connecting: true);
+                SetBusy(true, "正在连接 SSH 并检测系统…");
+                var data = await Task.Run(() =>
+                {
+                    try { session = new VpsSession(login, fingerprint => Verify(host, port, fingerprint), passwords); }
+                    finally { login = login with { Secret = "" }; }
+                    session.Connect();
+                    return session.Detect(locate, Report);
+                });
+                ShowProbe(data, host);
+                ShowLoginResult(login, session!);
+            }
+            else await InspectAgain();
+        }
+        catch (Exception ex)
+        {
+            string reason = ex is SetupException ? ex.Message : "连接失败或中断。请检查地址、SSH 端口和服务器状态。";
+            if (busy && applying) Unconfirmed(reason);
+            else
+            {
+                if (busy)
+                {
+                    bool rejected = session?.UsedSavedPassword == true && reason.Contains("未通过认证");
+                    Disconnect();
+                    Waiting(failed: true);
+                    rejectedSavedLogin = rejected;
+                    RefreshLogin(preserveChoice: true);
+                }
+                State.Text = reason;
+            }
+        }
+        finally { SetBusy(false); }
+    }
+
+    private void Disconnect()
+    {
+        session?.Dispose();
+        session = null;
+        Secret.Clear();
+        KeyPath.Clear();
+    }
+
+    private void Reset()
+    {
+        Disconnect();
+        updating = false;
+        actual = default;
+        State.Foreground = Muted;
+        permitted = false;
+        Log.Clear();
+        LogTitle.Text = "执行记录";
+        ConfigurePage.Visibility = Back.Visibility = LogPanel.Visibility = Visibility.Collapsed;
+        ConnectPage.Visibility = Visibility.Visible;
+        detected = default;
+        ResetLink();
+        RefreshLogin();
+        Waiting();
+        Primary.Visibility = Visibility.Visible;
+        Primary.Content = "连接并检测";
+        Primary.IsDefault = true;
+        SetBusy(false, "先检测服务器，确认配置后才会安装。");
+        Body.ScrollToTop();
+    }
+
+    private void OpenDesktop(object sender, RoutedEventArgs e)
+    {
+        if (busy || !permitted || needsCheck || session == null || !OpenScreen.IsEnabled) return;
+        try
+        {
+            string user = SelectedUser();
+            if (Value(actual, "user") != user || user == Admin.Text.Trim() || !Flag(actual, "screenReady") ||
+                !Flag(actual, "desktopReady") || Value(actual, "account") != "present")
+                throw new SetupException("请先核对桌面组件和普通账户。");
+            SetBusy(true, "桌面使用独立的 SSH 图形通道。结束桌面后可继续维护。");
+            var window = new DesktopWindow(session, user) { Owner = this };
+            window.ShowDialog();
+            UpdateRows();
+            Report(window.Result);
+            State.Foreground = window.Verified ? Green : Amber;
+            if (window.Interrupted)
+            {
+                ScreenNote.Text = window.Result;
+                ScreenNote.Foreground = Amber;
+            }
+        }
+        catch (Exception ex)
+        {
+            State.Foreground = Red;
+            ScreenNote.Text = State.Text = ex is SetupException ? ex.Message : "本机查看器启动失败，请检查 WebView2 运行时。";
+            ScreenNote.Foreground = Red;
+        }
+        finally { SetBusy(false); }
+    }
+
+    private void OnBack(object sender, RoutedEventArgs e) => Reset();
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (busy)
+        {
+            e.Cancel = true;
+            State.Text = "正在等待 VPS 返回结果，请保持连接。";
+        }
+        else Disconnect();
+    }
+
+    internal void CheckOffline()
+    {
+        using var data = JsonDocument.Parse("""
+        {"addresses":[],"os":"Ubuntu","arch":"x86_64","memory":4096,"free":16384,"lang":"en_US.UTF-8",
+         "cpu":2,"active":false,"reboot":false,"ingress":{},"git":"2","tmux":"",
+         "desktop":false,"claude":"","current":"UTC","privileged":true,"geo":{},
+         "engines":[],"inputs":{"ja_JP":"Mozc · JP 键盘"},"user":"justcode","account":"present",
+         "configured":[],"profileKnown":true,"suggestion":{"zone":"Asia/Tokyo","locale":"ja_JP"},
+         "zones":["Asia/Tokyo"],"profiles":{"ja_JP":"日本語"}}
+        """);
+        DailyTab.IsChecked = true;
+        if (ConnectPage.Visibility != Visibility.Collapsed || DailyPage.Visibility != Visibility.Visible ||
+            PageTitle.Text != "日常会话" || !DailyTab.Focusable || !DailyTab.IsTabStop ||
+            System.Windows.Automation.AutomationProperties.GetName(DailyTab) != PageTitle.Text ||
+            Primary.Content.ToString() != "验证工作机通道") throw new InvalidOperationException();
+        ConfigTab.IsChecked = true;
+        if (RememberPassword.IsChecked == true) throw new InvalidOperationException();
+        RememberPassword.IsChecked = true;
+        KeyMode.IsChecked = true;
+        if (PasswordOptions.Visibility != Visibility.Collapsed || RememberPassword.IsChecked == true)
+            throw new InvalidOperationException();
+        PasswordMode.IsChecked = true;
+        RememberPassword.IsChecked = true;
+        Admin.Text = "fixture";
+        if (RememberPassword.IsChecked == true || PasswordOptions.Visibility != Visibility.Visible)
+            throw new InvalidOperationException();
+        Admin.Text = "root";
+        var profile = new AddressProfile("192.0.2.10", 22, "192.0.2.20");
+        string temp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            profile.Save(temp);
+            if (AddressProfile.Load(temp) != profile ||
+                System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(temp)).Contains(profile.Host))
+                throw new InvalidOperationException();
+            AddressProfile.Forget(temp);
+            if (File.Exists(temp)) throw new InvalidOperationException();
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+        Host.Text = profile.Host;
+        InitialExit.Text = profile.ExpectedExit;
+        SetBusy(true);
+        ShowProbe(data.RootElement, profile.Host);
+        SetBusy(false);
+        if (Expected.Text != profile.ExpectedExit || !ExitComparison.Text.Contains("待检测"))
+            throw new InvalidOperationException();
+        using (var observed = JsonDocument.Parse("""
+            {"ip":"192.0.2.20","score":null,"markers":{},"checks":[]}
+            """))
+        {
+            DisplayNetwork(observed.RootElement, "", ExpectedIp(Expected.Text));
+            if (ExitIp.Text != profile.ExpectedExit || ExitComparison.Text != "与预期一致")
+                throw new InvalidOperationException();
+        }
+        using (var changed = JsonDocument.Parse("""
+            {"ip":"192.0.2.21","score":null,"markers":{},"checks":[]}
+            """))
+        {
+            DisplayNetwork(changed.RootElement, "", ExpectedIp(Expected.Text));
+            if (ExitIp.Text != "192.0.2.21" || !ExitComparison.Text.Contains("不符") ||
+                !ExitComparison.Text.Contains(profile.ExpectedExit) || BindAddress.IsEnabled)
+                throw new InvalidOperationException();
+        }
+        if (!QuickSetup.IsEnabled || Register.IsEnabled || rows.Count != 10 || OpenScreen.IsEnabled || InstallScreen.IsEnabled || !rows["chrome"].Action.IsEnabled || rows["git"].Action.Content.ToString() != "复查" ||
+            rows["tmux"].Action.Content.ToString() != "安装" || Choice("input") != "ja_JP" ||
+            !rows["claude"].Action.IsEnabled) throw new InvalidOperationException();
+        User.Text = "other";
+        if (QuickSetup.IsEnabled || Revoke.IsEnabled || rows["chrome"].Action.IsEnabled || rows["input"].Action.IsEnabled || rows["account"].Action.Content.ToString() != "检测")
+            throw new InvalidOperationException();
+        User.Text = "justcode";
+        var plan = new Plan("zone","Asia/Tokyo","justcode");
+        if (!VpsSession.Command(plan,false).Contains("sudo -n")) throw new InvalidOperationException();
+        using var post = JsonDocument.Parse("""
+        {"item":"zone","value":"Asia/Tokyo","user":"justcode","account":"present","configured":[],
+         "current":"Asia/Tokyo","lang":"en_US.UTF-8","inputVerified":"","free":15700,
+         "git":"2","tmux":"","reboot":false,"desktop":false,"claude":"","engines":[]}
+        """);
+        Verified(plan, post.RootElement);
+        if (!rows["zone"].Ready || rows["locale"].Ready || rows["input"].Ready) throw new InvalidOperationException();
+        try { Verified(plan with { item = "input" }, post.RootElement); throw new InvalidOperationException(); }
+        catch (SetupException) { }
+        using var cli = JsonDocument.Parse("""
+        {"item":"claude","value":"","user":"justcode","account":"present","configured":[],
+         "current":"Asia/Tokyo","lang":"en_US.UTF-8","free":15700,"git":"2","tmux":"",
+         "desktop":false,"reboot":false,"engines":[],"claude":"2.1.0-1","cliVersion":"2.1.0"}
+        """);
+        Verified(new Plan("claude", "", "justcode", true), cli.RootElement);
+        if (!rows["claude"].Ready || !ClaudeStatus(cli.RootElement).Contains("2.1.0") ||
+            !ClaudeStatus(cli.RootElement).Contains("未检查登录状态")) throw new InvalidOperationException();
+        using var desktop = JsonDocument.Parse("""
+        {"user":"justcode","account":"present","configured":[],"current":"Asia/Tokyo","lang":"en_US.UTF-8",
+         "free":15700,"git":"2","tmux":"","reboot":false,"desktop":true,"desktopReady":true,"claude":"",
+         "screenVersion":"1.13","screenReady":true,"engines":[]}
+        """);
+        AcceptState(desktop.RootElement);
+        if (!OpenScreen.IsEnabled || !rows["screen"].Ready) throw new InvalidOperationException();
+        Unconfirmed("测试中断");
+        if (OpenScreen.IsEnabled) throw new InvalidOperationException();
+        if (QuickSetup.IsEnabled || Register.IsEnabled || Revoke.IsEnabled) throw new InvalidOperationException();
+        AcceptState(data.RootElement);
+        permitted = false;
+        UpdateRows();
+        if (QuickSetup.IsEnabled || Register.IsEnabled || Revoke.IsEnabled) throw new InvalidOperationException();
+        permitted = true;
+        NetworkTab.IsChecked = true;
+        if (PlanTab.Visibility != Visibility.Collapsed || Primary.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException();
+        CheckNetworkOffline();
+        if (InitialExit.Text != "") throw new InvalidOperationException();
+        Reset();
+    }
+}

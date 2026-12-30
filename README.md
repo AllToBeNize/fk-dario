@@ -2,21 +2,45 @@
 
 个人多设备智能开发网关。同一位账号持有人从自己的多台 **工作机** 进入会话。**开发机** 运行 Claude Code，工作机保留源码、执行文件操作和编译。两端由 SSH 连接。
 
+工作机只需一个 JustCode 客户端。连接开发机、日常开发和管理中心共用同一个窗口，无需另装 Manager。管理操作单独验证身份，开发机上的网关仍独立运行。
+
 JustCode 不对外提供模型中转服务。实现功能前先按 [AGENTS.md](AGENTS.md) 核对最新 Claude 使用规则，并记录结论。
 
-## 先看交互原型
+## 先测试 VPS 初始化
+
+Windows x64 运行 `dist/JustCode.exe`。0.6.6 有独立的 SSH 管理连接和工作机只读连接。**能安装并核对 Claude Code 版本，尚不能通过 JustCode 启动 Claude 会话或访问项目。** 详细要求见 [VPS 初始化说明](docs/vps-setup.md)。
+
+1. 在齿轮页填入自有 Ubuntu Server 22.04 或 24.04 LTS 的 SSH 入口地址和端口。入口与出网地址不同时，还可填预期公网出口。点「保存地址」只在当前 Windows 用户下加密记住这些值。点「测试 SSH」，在服务商独立控制台核对指纹。管理员凭据只在本机填写。在私人电脑上可选「记住密码」，SSH 登录成功后加密保存，后续同一账户留空密码即可直接连接。
+2. 点「连接并检测」，核对服务器、实测出口、实际时区和语言。需要时去扳手页检测出口和 Claude 站点 TLS。切换页面不会自动写入。
+3. 核实本人使用地点和服务器所在地均受支持。点「一键配置安全环境」，确认目标账户及变更。程序检查或创建独立普通账户、安装或复查官方 APT 稳定版、为这台工作机登记只读公钥并验证。时区、语言、桌面、Chrome、Git、tmux 和路由仍单独配置。仅需系统与桌面环境时，逐行创建工作账户、设置时区和系统语言，再展开「可选组件」安装 XFCE 和 Chrome，可跳过 Claude Code。
+4. 点最上面的「日常会话」图标，确认断开管理连接。再点「验证工作机通道」，用本机专用密钥独立核对版本。只有完成设备、项目和终端隔离验证后才能开放日常会话。首次本人登录和计费另行验证。
+
+### 通过 SSH 打开远程桌面
+
+管理员登录后，在「VPS 配置」页面找到「XFCE 远程桌面」。先安装 XFCE 与独立普通账户，再点「安装组件」和「打开桌面」。两端都无需开放 VNC、RDP 或浏览器端口，查看器使用本机 WebView2。关闭会结束临时桌面，请先保存工作。桌面属于独立维护操作，不能从日常身份进入。详情见[远程桌面](docs/vps-setup.md#通过-ssh-打开远程桌面)。
+
+桌面顶部的「剪贴板」默认双向传输纯文本。可选「本机 → VPS」或「关闭」，客户端会记住选择。只有在远程桌面中按复制、剪切或粘贴快捷键时才共享，单次最多 128 KiB。
+
+## 离线交互原型
 
 用浏览器打开 [prototype/index.html](prototype/index.html)。单文件离线运行，刷新后重置。无需真实账号，勿输入真实凭证。图标来自 Lucide，许可随页面内嵌。
 
-页面默认打开「连接开发机」。使用预填的已登记示例 IP，点「连接」或回车，依次模拟设备身份、正向 SSH 和反向工具回连。双向通过后点「进入会话」。右上角可模拟单向失败、指纹异常和配对码过期。
+### 首次连接
 
-- 切换「备用开发机」或输入新地址，首次连接提示配对。点「填入演示码」后确认，成功后本页内无需再次输入。
-- 打开「管理端预览」查看设备编号、开发机入口、最近检查及两个方向的结果，试用单设备撤销。预览入口只用于演示，真实管理端须独立认证。
-- 点击「高级设置」才需要手动选择 SSH 端口、用户名、密钥或 Agent，并核对主机指纹。
+1. 页面默认选中「主开发机」。直接点击「连接」即可体验默认配置，或打开「高级设置」查看 SSH 地址、端口、用户名和身份验证。无需先打开管理中心。
+2. 在高级设置里使用预填的示例账号 `justcode`、第一把示例密钥或 SSH Agent。点击「测试连接」，勾选已核对模拟指纹，点「继续验证」。看到「双向正常」后可打开管理中心，检查本机此时还未登记。
+3. 点击「保存并连接」。程序验证开发机指纹、工作机 SSH 身份和反向工具回连，全部通过后自动登记并进入会话。快速连接同样执行三项检查。点击会话顶部的「双向正常 → 重新连接」可复用本页内已确认的配置。
+4. 在连接页或会话侧栏打开「管理中心」，点「模拟验证并进入」。可查看工作机最近一次检查结果、撤销或恢复授权。关闭后回到原页面。恢复授权后仍须重新连接。
+
+演示默认使用 `192.0.2.10` 和 `192.0.2.11`。也可输入 `192.0.2.25` 或 `dev.example.test` 等示例地址。切换地址或端口要重新确认指纹。右上角可模拟正向失败、反向失败、指纹变化、密钥失败或回连身份不符。失败时不登记新设备，切回「正常连接」可重试。
+
+**准备网关会话联调前**，先完成[验证计划](docs/validation.md)中的 G0。当前 HTML 不连接真实服务器，没有安装、部署、SSH 或 Claude 调用能力。日常会话要求独立维护流程提前授权每台工作机的 SSH 公钥并配置受限入口。自动登记不会替你开通服务器登录权限。
+
+### 体验会话
 
 1. 在背包优化会话中切换「查看原文」，选择方案后确认。用「用量统计」查看当前会话与项目汇总。
 2. 点击左下角身份，切换另一位成员，检查项目及搜索结果的变化。
-3. 切换到管理员，进入管理中心查看全部项目、会话与网络策略。普通工作机在「网关设置」选择入口。
+3. 在「管理中心」查看项目和用量，选择事由后只读查看会话，再到「审计」查看记录。可在「网络策略」试用模拟配置，在「网关设置」选择入口。
 4. 在输入区点「发送前检查」载入虚构凭证样例，再尝试发送。
 
 页面内置全部演示数据和预设译文，成员与管理员视图用于演示可扩展的权限边界，不代表多人共用个人订阅。未连接真实模型、SSH 或后台，没有实现真实鉴权、自动翻译或计费。
@@ -26,6 +50,8 @@ JustCode 不对外提供模型中转服务。实现功能前先按 [AGENTS.md](A
 | 文档 | 内容 |
 | --- | --- |
 | [产品需求](docs/requirements.md) | 使用流程、优先级、失败处理和命令草案 |
+| [安装与受限通道](docs/secure-setup.md) | 一键配置、设备授权范围、验证与撤销 |
+| [UI 设计与验收规范](docs/ui-design.md) | 图标导航、单页设置、操作反馈、错误恢复与可用性检查 |
 | [网关与权限](docs/gateway.md) | 用户隔离、管理边界、入口和出口、消息检查与模型接入 |
 | [系统架构](docs/architecture.md) | SSH、会话事件、工作机工具与操作恢复 |
 | [验证计划](docs/validation.md) | 原型次序与验收条件 |
@@ -38,11 +64,23 @@ JustCode 不对外提供模型中转服务。实现功能前先按 [AGENTS.md](A
 - **身份**默认一位账号持有人，每台工作机独立注册。项目、会话、工具连接和审批都绑定具体工作机。多人权限是独立扩展。
 - **数据**项目不整仓上传，必要的代码片段和工具输出仍可能进入模型上下文与会话记录。启用扩展模式前应向成员说明管理员的查看范围。
 
-当前交付为设计和前端原型。下一步先用两台模拟工作机和模拟工具验证隔离，再接入真实开发机。未确认认证方式、费用及权限边界前不进行真实调用。
+目前可以独立测试 VPS 初始化。日常客户端和管理中心仍为离线原型。网关下一步先用两台模拟工作机和模拟工具验证隔离，再接入真实会话。未确认认证方式、费用及权限边界前不进行真实调用。
 
 ## 实现前检查记录
 
+2026-12-30 · 单项安装与服务端状态复查 · 本人通过独立维护入口配置自有 VPS。已复核[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录规则](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[安装说明](https://code.claude.com/docs/en/setup)、[网络说明](https://code.claude.com/docs/en/network-config)与[数据使用](https://code.claude.com/docs/en/data-usage)。每次操作限一项和所需的系统依赖。检查已安装包及工作账户配置是否匹配，只回传状态和版本。官方 Claude Code 安装前单独确认使用地区，不代登录、不读取认证信息或会话、不发模型请求、不新增外部接收方。用离线测试核对单项边界、账号变更、已安装复查、失败重查及 SSH 会话复用。
+
+2026-12-30 · VPS 初始化界面与结果复查 · 仍为本人在独立维护入口配置自有 VPS。实现前核对[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[安装说明](https://code.claude.com/docs/en/setup)、[网络说明](https://code.claude.com/docs/en/network-config)和[数据使用](https://code.claude.com/docs/en/data-usage)。只补充当前 SSH 会话中的系统、已安装包、地区与配置复查结果。既有定位服务不增加请求，不登录 Claude、不调用模型、不读取会话、不改变地区或计费条件。地址与检测结果仅在本次窗口显示。验证待连接、定位关闭或失败、配置预览、已复查和中断状态，使用合成数据做本机布局测试。
+
+2026-12-30 · VPS 入口、出口与网络诊断 · 本人维护自己的 VPS。在实现前重新核对[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录要求](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[网络说明](https://code.claude.com/docs/en/network-config)、[API 地址](https://platform.claude.com/docs/en/api/overview)和[安装说明](https://code.claude.com/docs/en/setup)。只读 SSH 入口信息。用户主动检测时，VPS 向 [IPQuery](https://ipquery.io/docs) 查询自身出口的网络标记，沿实际网络验证固定官方域名的 TLS 证书，不请求模型、网页内容或账号接口。对端可见连接来源，无凭据、项目、对话、模型费用或原始响应留存。评分与 TLS 均不代表 Claude 授权或地区合规。独立维护模式仅可选择自有网卡已分配的地址，临时限定指定普通账户的 IPv4 首选源地址，显式应用并复核，失败撤回。禁止用作规避服务限制、代理或自动选线。用离线数据验证入口、地址归属、异常响应、证书失败、独立确认和还原。Git 忽略规则仅涉及本地文件管理。
+
+2026-12-30 · VPS 地区检测备用服务 · 沿用下方首次初始化的个人、独立维护模式。已复核 [ipapi](https://ipapi.co/api/) 和 [IPWhois](https://ipwhois.io/documentation) 的当前 IP 查询、区域代码与时区字段。开启定位时，主服务失败后允许 VPS 向备用服务查询自己的出口，两者只接收 HTTPS 请求及其网络元数据，不携带管理地址、凭据、项目或对话。关闭时两者均不调用，不改变 Claude 身份、使用地区、路由或计费。用模拟响应验证停用、超时、备用服务与未知地区。
+
+2026-12-30 · VPS 首次初始化（独立维护流程）· 本人管理自己的 Ubuntu VPS。核对[个人服务条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录规则](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[安装说明](https://code.claude.com/docs/en/setup#install-with-linux-package-managers)和[数据使用](https://code.claude.com/docs/en/data-usage)。仅通过独立维护身份检测与配置系统。可选由 VPS 请求 [ipapi](https://ipapi.co/api/) 查询自身出口 IP 所在地区，结果只用于时区、语言与输入法。定位、系统语言和时区不能代表账号或实际使用地区符合要求。安装官方稳定版前须由持有人确认实际使用地点及部署地点符合支持条件。APT 访问软件源及官方签名密钥，校验指纹并核验安装版本。工具不代登录、不读取 Claude 凭证、不发模型请求、不传项目或对话，不启用代理或改变网络出口。真实登录与计费按本人选择的官方方式另行核对。检查地区映射、手动覆盖、只读探测、重复执行、错误中止和部署后复查。
+
+2026-12-30 · SSH 双向验证后自动登记 · 本人多设备离线原型。已核对[个人服务条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/supported-countries)及 [OpenSSH 身份验证](https://man.openbsd.org/ssh.1)和[转发行为](https://man.openbsd.org/ssh_config.5#ExitOnForwardFailure)。仅模拟已获许可的独立工作机公钥、主机指纹及工具回连，不读真实凭证、连接 VPS、调用模型、计费或外发数据。验证首次确认、双向成功才登记、单向失败、撤销、重新连接与设备隔离。真实联调仍须先通过 G0，再核对实际地点、身份、授权、计费与数据接收范围。
+
 2026-12-30 · 工作机的开发机入口配置原型 · 个人多设备离线演示。对照 [Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[个人服务条款](https://www.anthropic.com/legal/consumer-terms) 和 [使用政策](https://www.anthropic.com/legal/aup)。本次只实现本地界面，不涉及 Claude 认证、模型调用、计费、网络路由或数据外发。SSH 身份与主机指纹均采用虚构样例，流程参考 [OpenSSH 主机验证](https://man.openbsd.org/ssh.1)。验收时检查网络请求、表单校验、指纹变更阻断与密钥失败状态。真实连接需另行检查。
 
-2026-12-30 · 一次性配对码及高级 SSH 设置 · 个人多设备离线演示。已核对上述官方规则与[多设备登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)。本功能只模拟 JustCode 工作机注册，不接触 Claude 登录、凭证或模型请求，不产生真实 SSH 密钥、网络连接或授权。按纯本地功能处理。验证正常配对、失效与重放、撤销、入口绑定、切换工作机及无外发请求。真实配对协议和管理端部署须另行审查。
-补充检查 · 同一工作机的双向通道探测与管理端登记只演示本页内状态，使用虚构设备编号，不访问硬件信息或外部服务。沿用上述纯本地结论。验收覆盖双向成功、单向失败、无跨设备操作与管理员查看。
+
+2026-12-30 · 客户端内置管理中心 · 个人多设备离线演示。已核对[个人服务条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)及[多设备登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)。本次仅合并本地界面，使用模拟管理验证和虚构设备数据，不涉及 Claude 登录、模型调用、计费、网络连接或数据外发。验证两个入口、退出管理后的身份与草稿、单设备撤销和只读审计。实际管理授权与远端部署仍需独立核验。

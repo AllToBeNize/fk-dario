@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishSingleFile>true</PublishSingleFile>
+    <DebugType>none</DebugType>
+    <Version>0.6.6</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="Icons.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <EmbeddedResource Include="obj/desktop/novnc.tgz" LogicalName="novnc.tgz" />
+    <EmbeddedResource Include="viewer/*" LogicalName="viewer/%(Filename)%(Extension)" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <EmbeddedResource Include="foundation.py" LogicalName="foundation.py" />
+    <EmbeddedResource Include="desktop.py" LogicalName="desktop.py" />
+    <EmbeddedResource Include="provision.py" LogicalName="provision.py" />
+    <EmbeddedResource Include="network.py" LogicalName="network.py" />
+    <Compile Include="../tests/LayoutCheck.cs" Link="LayoutCheck.cs" Condition="'$(Configuration)' == 'Debug'"/>
+    <Compile Include="../tests/DesktopClipboardCheck.cs" Link="DesktopClipboardCheck.cs" />
+  </ItemGroup>
+  <Target Name="PrepareViewer" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\GetViewer.ps1&quot;" />
+  </Target>
+</Project>
