@@ -11,7 +11,7 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishSingleFile>true</PublishSingleFile>
     <DebugType>none</DebugType>
-    <Version>0.6.6</Version>
+    <Version>0.6.8</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Update="Icons.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
@@ -23,6 +23,7 @@
     <EmbeddedResource Include="desktop.py" LogicalName="desktop.py" />
     <EmbeddedResource Include="provision.py" LogicalName="provision.py" />
     <EmbeddedResource Include="network.py" LogicalName="network.py" />
+    <EmbeddedResource Include="metrics.py" LogicalName="metrics.py" />
     <Compile Include="../tests/LayoutCheck.cs" Link="LayoutCheck.cs" Condition="'$(Configuration)' == 'Debug'"/>
     <Compile Include="../tests/DesktopClipboardCheck.cs" Link="DesktopClipboardCheck.cs" />
   </ItemGroup>

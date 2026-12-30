@@ -11,6 +11,7 @@ public partial class MainWindow
         LinkState.Foreground = Muted;
         DayResult.Text = "尚未验证";
         DayResult.Foreground = Muted;
+        DailyRoute.Text = "验证时自动比较直连和系统代理。代理可见 SSH 入口与端口。";
     }
 
     private void RefreshActions()
@@ -32,6 +33,7 @@ public partial class MainWindow
     private void DailyEdited(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized || busy) return;
+        DailyRoute.Text = "验证时自动比较直连和系统代理。代理可见 SSH 入口与端口。";
         DayResult.Text = "尚未验证";
         DayResult.Foreground = Muted;
         if (DailyTab.IsChecked != true) return;
@@ -45,21 +47,22 @@ public partial class MainWindow
         string user = DayUser.Text.Trim();
         int.TryParse(DayPort.Text, out int port);
         SetBusy(true, "正在核对服务器指纹和工作机密钥…");
+        DailyRoute.Text = "正在核对本机密钥并测速…";
         DayResult.Text = "验证中…";
         DayResult.Foreground = Muted;
         try
         {
-            string package = await Task.Run(() =>
-            {
-                using var key = Workstation.Open(host, port, user, false);
-                return key.Check(KnownHosts);
-            });
+            using var key = await Task.Run(() => Workstation.Open(host, port, user, false));
+            var route = await PathChoice.Measure(host, port);
+            DailyRoute.Text = route.Comparison;
+            string package = await Task.Run(() => key.Check(KnownHosts, route: route));
             DayResult.Foreground = Green;
             DayResult.Text = $"只读通道已验证  ·  {user}  ·  Claude Code {package}  ·  {DateTime.Now:HH:mm:ss}";
             State.Text = "查询完成，已断开只读连接。会话仍未开放。";
         }
         catch (Exception ex)
         {
+            DailyRoute.Text = "验证未完成。请检查工作机密钥和 SSH 入口。";
             DayResult.Text = ex is SetupException ? ex.Message : "无法核实工作机身份。";
             State.Text = "只读验证失败，未尝试管理员登录。";
             DayResult.Foreground = State.Foreground = Red;
@@ -124,7 +127,7 @@ public partial class MainWindow
                     throw new SetupException("工作账户或软件包复查不符，请检查服务器。");
             }
             LinkState.Text = "正在通过本机密钥独立验证…";
-            var verified = await Task.Run(() => key.Check(KnownHosts, package == "" ? null : package));
+            var verified = await Task.Run(() => key.Check(KnownHosts, package == "" ? null : package, ssh.Route));
             LinkState.Foreground = Green;
             LinkState.Text = $"只读验证通过  ·  Claude Code {verified}  ·  {DateTime.Now:HH:mm:ss}";
             Report($"已用本机密钥独立查询到 Claude Code {verified}。会话未开放。");

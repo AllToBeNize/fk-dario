@@ -19,6 +19,7 @@ CODE = (HERE.parent / "maintenance/provision.py").read_bytes()
 FOUNDATION = (HERE.parent / "maintenance/foundation.py").read_bytes() + b"\n" + CODE
 SCREEN = (HERE.parent / "maintenance/desktop.py").read_bytes() + b"\n" + FOUNDATION
 NETWORK = (HERE.parent / "maintenance/network.py").read_bytes()
+METRICS = (HERE.parent / "maintenance/metrics.py").read_bytes()
 CLIENT = HERE / "bin/Release/net9.0-windows/Loopback.dll"
 
 
@@ -52,11 +53,25 @@ class Fixture(paramiko.ServerInterface):
         return True
 
     def serve(self, transport):
-        for index in range(8):
+        for index in range(9):
             channel = transport.accept(10)
             assert channel and self.ready.wait(10)
             self.ready.clear()
             raw = self.commands[index]
+            if index == 8:
+                assert b"sudo" not in raw and self.password.encode() not in raw
+                assert raw == (b"exec /usr/bin/python3 -I -B -u -c 'import base64;exec(base64.b64decode(\"" +
+                               base64.b64encode(METRICS) + b"\"))'")
+                channel.settimeout(9)
+                channel.sendall(b"1000 500 4096 2048 8192 4096\n")
+                for answer in (b"1100 575 4096 1024 8192 2048\n", b"1200 615 4096 3072 8192 6144\n"):
+                    assert channel.recv(2) == b"?\n"
+                    channel.sendall(answer)
+                assert not channel.recv(1)
+                if not channel.closed:
+                    channel.send_exit_status(0)
+                    channel.close()
+                continue
             if index == 7:
                 packed = re.search(rb'zlib.decompress\(base64.b64decode\("([^"]+)"\)\)', raw)
                 assert packed and zlib.decompress(base64.b64decode(packed[1])) == SCREEN

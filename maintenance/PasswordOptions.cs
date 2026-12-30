@@ -54,13 +54,13 @@ public partial class MainWindow
         if (remember && storedLogin && !replacing && !rejectedSavedLogin)
         {
             SecretLabel.Text = "登录密码（已保存，可留空）";
-            PasswordHint.Text = "可直接连接。输入新密码并成功登录后将更新记录。";
+            PasswordHint.Text = "可留空连接。登录后记住此地址，下次启动自动连接。";
             PasswordHint.Foreground = Green;
         }
         else if (remember)
         {
             PasswordHint.Text = rejectedSavedLogin && !replacing ? "请重新输入有效密码。" :
-                "成功登录后用当前 Windows 账户加密保存。请仅在私人电脑上使用。";
+                "登录后加密保存地址和密码，下次启动自动连接。仅限私人电脑。";
         }
         else PasswordHint.Text = storedLogin ? "本次请手动输入，原有记录不变。" : "本次登录不会保存密码。使用 root 或免密 sudo 账户。";
     }
@@ -94,29 +94,17 @@ public partial class MainWindow
         }
     }
 
-    private void ShowLoginResult(Login login, VpsSession active)
+    private void ShowLoginResult(VpsSession active, bool automatic, bool profileFailed)
     {
         string? notice = null;
-        bool warning = active.SaveFailed;
+        bool warning = active.SaveFailed || profileFailed;
         if (active.SaveFailed) notice = "SSH 已登录，但密码保存失败。请检查本机存储权限。";
         else if (active.SavedPassword || active.UsedSavedPassword)
         {
-            notice = active.SavedPassword ? "密码已在本机加密保存。" : "已使用本机保存的密码登录。";
-            try
-            {
-                if (File.Exists(AddressProfile.Location))
-                {
-                    var saved = AddressProfile.Load(AddressProfile.Location);
-                    if (string.Equals(saved.Host, login.Host, StringComparison.OrdinalIgnoreCase) &&
-                        saved.Port == login.Port && saved.Admin != login.User)
-                        (saved with { Admin = login.User }).Save(AddressProfile.Location);
-                }
-            }
-            catch
-            {
-                warning = true;
-                notice += "未更新地址记录中的管理员用户名。";
-            }
+            notice = automatic ? "已使用本机保存的密码自动连接。" :
+                active.SavedPassword ? "密码已在本机加密保存。" : "已使用本机保存的密码登录。";
+            if (profileFailed) notice += "启动地址保存失败，请检查本机存储权限。";
+            else if (!automatic) notice += "下次启动将自动连接。";
         }
         if (notice == null) return;
         Report(notice);

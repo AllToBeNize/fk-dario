@@ -34,7 +34,7 @@ internal sealed class ModernKeys(PrivateKeyFile source) : IPrivateKeySource
     public void Dispose() { }
 }
 
-internal sealed class VpsSession : IDisposable
+internal sealed partial class VpsSession : IDisposable
 {
     private readonly SshClient client;
     private readonly PrivateKeyFile? privateKey;
@@ -47,7 +47,10 @@ internal sealed class VpsSession : IDisposable
     internal bool SavedPassword { get; private set; }
     internal bool SaveFailed { get; private set; }
 
-    internal VpsSession(Login login, Func<string, bool> trust, AdminPasswords? passwords = null)
+    internal PathChoice? Route { get; }
+    internal bool Connected => client.IsConnected;
+
+    internal VpsSession(Login login, Func<string, bool> trust, AdminPasswords? passwords = null, PathChoice? route = null)
     {
         AuthenticationMethod method;
         string? requiredPin = null;
@@ -85,10 +88,9 @@ internal sealed class VpsSession : IDisposable
                 throw new SetupException("无法打开私钥。请检查文件格式和私钥口令，勿选择 .pub 公钥。");
             }
         }
-        var info = new ConnectionInfo(login.Host, login.Port, login.User, method)
-        {
-            Timeout = TimeSpan.FromSeconds(90)
-        };
+        Route = route;
+        var info = (route?.Path ?? SshPath.Direct).For(login.Host, login.Port, login.User, method);
+        info.Timeout = TimeSpan.FromSeconds(90);
         client = new SshClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(20) };
         client.HostKeyReceived += (_, e) =>
         {
@@ -97,6 +99,7 @@ internal sealed class VpsSession : IDisposable
             try
             {
                 string pin = "SHA256:" + sha;
+                Route?.Check(pin);
                 if (requiredPin != null && requiredPin != pin)
                     throw new SetupException("主机指纹已变化，已阻止使用保存的密码。");
                 e.CanTrust = trust(pin);
@@ -106,29 +109,6 @@ internal sealed class VpsSession : IDisposable
             catch (SetupException ex) { rejection = ex.Message; }
             catch { rejection = "无法读取或保存本机信任记录，已停止连接。"; }
         };
-    }
-
-    // Read only the key offered by sshd. Never approve, authenticate, or record trust here.
-    internal static (string Algorithm, string Pin) TestHost(string host, int port)
-    {
-        using var method = new NoneAuthenticationMethod("justcode");
-        var info = new ConnectionInfo(host, port, "justcode", method) { Timeout = TimeSpan.FromSeconds(15) };
-        using var client = new SshClient(info);
-        (string Algorithm, string Pin)? observed = null;
-        client.HostKeyReceived += (_, e) =>
-        {
-            e.CanTrust = false;
-            observed = (e.HostKeyName, "SHA256:" + Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('='));
-        };
-        try { client.Connect(); }
-        catch (Exception) when (observed != null) { return observed.Value; }
-        catch (System.Net.Sockets.SocketException e) when (e.SocketErrorCode == System.Net.Sockets.SocketError.ConnectionRefused)
-        { throw new SetupException("连接被拒绝。请确认 SSH 服务已启动，端口与服务商控制台一致。"); }
-        catch (Exception e) when (e is SshOperationTimeoutException or TimeoutException ||
-            e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.TimedOut })
-        { throw new SetupException("连接超时。请确认服务器已启动，核对端口及入站规则。尚未登录。"); }
-        catch { throw new SetupException("无法完成 SSH 握手。请核对地址、SSH 端口和服务器状态。"); }
-        throw new SetupException("没有收到主机指纹，已停止。");
     }
 
     public void Connect()

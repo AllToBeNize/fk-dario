@@ -19,6 +19,11 @@ internal sealed class AdminPasswords(string directory, string knownHosts)
 
     internal bool Exists(string host, int port, string user) => File.Exists(FileName(host, port, user));
 
+    internal bool CanReconnect(Login login) =>
+        login.Remember && login.Secret.Length == 0 && login.KeyPath.Length == 0 &&
+        Exists(login.Host, login.Port, login.User) &&
+        VpsSession.SavedFingerprint(login.Host, login.Port, knownHosts) is { Length: > 0 };
+
     internal void Forget(string host, int port, string user) => File.Delete(FileName(host, port, user));
 
     internal byte[] ForLogin(Login login, out string pin)

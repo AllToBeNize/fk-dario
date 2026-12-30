@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ((FrameworkElement)Content).SizeChanged += (_, e) => Vitals.ShowCapacities(e.NewSize.Width >= 1010);
         Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         BuildList();
         RefreshLogin();
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
     {
         if (!IsInitialized) return;
         SshResult.Visibility = Visibility.Collapsed;
+        RouteHint.Text = "自动比较直连和系统代理。代理可见 SSH 入口与端口，不改变 VPS 出口。";
         observedPin = null;
         Secret.Clear();
         KeyPath.Clear();
@@ -76,9 +78,12 @@ public partial class MainWindow : Window
         try
         {
             var (host, port) = ReadEndpoint();
-            SetBusy(true, "仅测试 SSH 握手，不提交登录信息…");
+            SetBusy(true, "正在比较直连和系统代理，仅测试 SSH 握手…");
+            RouteHint.Text = "正在测速…";
             SshResult.Visibility = Visibility.Collapsed;
-            var (algorithm, pin) = await Task.Run(() => VpsSession.TestHost(host, port));
+            var route = await PathChoice.Measure(host, port);
+            string algorithm = route.Key.Algorithm, pin = route.Key.Pin;
+            RouteHint.Text = route.Comparison;
             SshResult.Text = $"收到主机指纹   {algorithm}    {pin}";
             SshResult.Foreground = Amber;
             SshResult.Visibility = Visibility.Visible;
@@ -92,6 +97,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            RouteHint.Text = "未选定线路。请核对 SSH 入口后重试。";
             State.Text = ex is SetupException ? ex.Message : "未完成 SSH 握手。";
             State.Foreground = Red;
             Stage("未连接", Amber);
@@ -209,9 +215,14 @@ public partial class MainWindow : Window
         if (label != null) State.Text = label;
     }
 
-    private async void OnPrimary(object sender, RoutedEventArgs e)
+    private async void OnPrimary(object sender, RoutedEventArgs e) => await ConnectAndInspect(false);
+
+    internal Task ConnectAtStartup() => ConnectAndInspect(true);
+
+    private async Task ConnectAndInspect(bool automatic)
     {
         if (busy) return;
+        if (automatic && (session != null || ConfigTab.IsChecked != true)) return;
         if (DailyTab.IsChecked == true) { await CheckDaily(); return; }
         bool applying = session != null;
         try
@@ -219,24 +230,49 @@ public partial class MainWindow : Window
             if (!applying)
             {
                 Login login = ReadLogin();
+                if (automatic && !passwords.CanReconnect(login))
+                    throw new SetupException("缺少已保存的密码或主机指纹，请手动核对后连接。");
                 string host = login.Host;
                 int port = login.Port;
                 bool locate = Geo.IsChecked == true;
+                var profile = !automatic && login.Remember
+                    ? new AddressProfile(host, port, ExpectedIp(InitialExit.Text)?.ToString() ?? "", login.User, locate)
+                    : null;
                 Secret.Clear();
                 SshResult.Visibility = Visibility.Collapsed;
                 Log.Clear();
                 LogPanel.Visibility = Visibility.Collapsed;
                 Waiting(connecting: true);
-                SetBusy(true, "正在连接 SSH 并检测系统…");
+                SetBusy(true, (automatic ? "自动连接 · " : "") + "正在比较 SSH 直连和系统代理…");
+                RouteHint.Text = "正在测速…";
+                var route = await PathChoice.Measure(host, port);
+                RouteHint.Text = route.Comparison;
+                State.Text = $"正在通过{route.Path.Label}连接 SSH 并检测系统…";
+                bool profileFailed = false;
                 var data = await Task.Run(() =>
                 {
-                    try { session = new VpsSession(login, fingerprint => Verify(host, port, fingerprint), passwords); }
+                    bool Trust(string pin) => automatic
+                        ? VpsSession.CheckHost(host, port, pin, () => false, KnownHosts)
+                        : Verify(host, port, pin);
+                    try { session = new VpsSession(login, Trust, passwords, route); }
                     finally { login = login with { Secret = "" }; }
                     session.Connect();
+                    if (profile != null && (session.SavedPassword || session.UsedSavedPassword))
+                    {
+                        try { profile.Save(AddressProfile.Location); }
+                        catch { profileFailed = true; }
+                    }
                     return session.Detect(locate, Report);
                 });
                 ShowProbe(data, host);
-                ShowLoginResult(login, session!);
+                if (profile != null && !profileFailed && !session!.SaveFailed)
+                {
+                    DayHost.Text = host;
+                    DayPort.Text = port.ToString();
+                    ShowSaved();
+                }
+                ShowLoginResult(session!, automatic, profileFailed);
+                _ = Watch(session!, route);
             }
             else await InspectAgain();
         }
@@ -248,13 +284,15 @@ public partial class MainWindow : Window
             {
                 if (busy)
                 {
+                    if (RouteHint.Text == "正在测速…") RouteHint.Text = "未选定线路，请检查 SSH 入口后重试。";
                     bool rejected = session?.UsedSavedPassword == true && reason.Contains("未通过认证");
                     Disconnect();
                     Waiting(failed: true);
                     rejectedSavedLogin = rejected;
                     RefreshLogin(preserveChoice: true);
                 }
-                State.Text = reason;
+                State.Text = automatic ? "自动连接未完成 · " + reason : reason;
+                if (automatic) State.Foreground = Red;
             }
         }
         finally { SetBusy(false); }
@@ -262,6 +300,7 @@ public partial class MainWindow : Window
 
     private void Disconnect()
     {
+        StopWatching();
         session?.Dispose();
         session = null;
         Secret.Clear();
@@ -283,6 +322,8 @@ public partial class MainWindow : Window
         ResetLink();
         RefreshLogin();
         Waiting();
+        RouteHint.Text = "自动比较直连和系统代理。代理可见 SSH 入口与端口，不改变 VPS 出口。";
+        SshResult.Visibility = Visibility.Collapsed;
         Primary.Visibility = Visibility.Visible;
         Primary.Content = "连接并检测";
         Primary.IsDefault = true;
@@ -301,7 +342,10 @@ public partial class MainWindow : Window
                 throw new SetupException("请先核对桌面组件和普通账户。");
             SetBusy(true, "桌面使用独立的 SSH 图形通道。结束桌面后可继续维护。");
             var window = new DesktopWindow(session, user) { Owner = this };
-            window.ShowDialog();
+            activeDesktop = window;
+            window.Vitals.Display(session.Route?.Path.Label, latest, compact: true, missing: missingSample);
+            try { window.ShowDialog(); }
+            finally { activeDesktop = null; }
             UpdateRows();
             Report(window.Result);
             State.Foreground = window.Verified ? Green : Amber;
@@ -367,6 +411,9 @@ public partial class MainWindow : Window
             if (AddressProfile.Load(temp) != profile ||
                 System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(temp)).Contains(profile.Host))
                 throw new InvalidOperationException();
+            var remembered = profile with { Admin = "fixture", Locate = false };
+            remembered.Save(temp);
+            if (AddressProfile.Load(temp) != remembered) throw new InvalidOperationException();
             AddressProfile.Forget(temp);
             if (File.Exists(temp)) throw new InvalidOperationException();
         }
@@ -375,6 +422,20 @@ public partial class MainWindow : Window
         InitialExit.Text = profile.ExpectedExit;
         SetBusy(true);
         ShowProbe(data.RootElement, profile.Host);
+        DisplayStats("直连", new LiveStats(51, 22.5, 1048576, 4194304, 8388608, 16777216));
+        if (Vitals.Visibility != Visibility.Visible || latest?.Memory != 25 ||
+            !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("实时延迟 51 ms") ||
+            !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 50%"))
+            throw new InvalidOperationException();
+        DisplayStats("直连", new LiveStats(51, 22.5, 1048576, 4194304, 0, 0));
+        if (!System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 —"))
+            throw new InvalidOperationException();
+        DisplayStats("系统代理", null, missing: true);
+        if (latest != null || System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("51 ms"))
+            throw new InvalidOperationException();
+        StopWatching();
+        if (Vitals.Visibility != Visibility.Collapsed || RouteInfo.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException();
         SetBusy(false);
         if (Expected.Text != profile.ExpectedExit || !ExitComparison.Text.Contains("待检测"))
             throw new InvalidOperationException();

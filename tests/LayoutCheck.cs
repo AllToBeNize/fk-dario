@@ -49,6 +49,9 @@ public partial class MainWindow
          "profiles":{"ja_JP":"日语  (ja_JP)","en_US":"美式英语  (en_US)"}}
         """);
         ShowProbe(probe.RootElement, Host.Text);
+        RouteInfo.Text = "登录前 SSH 握手耗时    直连 182 ms     系统代理 96 ms     选用系统代理";
+        RouteInfo.Visibility = Visibility.Visible;
+        DisplayStats("系统代理", new LiveStats(47, 22, 1584000, 4096000, 11010048, 33554432));
         observedAt = "10:26:35";
         ShowOverview(probe.RootElement);
         Render("detected");
@@ -67,11 +70,14 @@ public partial class MainWindow
          "account":"present","tmux":"3.4","reboot":false,"desktop":true,"desktopReady":true,"screenReady":true,"screenVersion":"1.13.1","claude":"2.1.0","engines":["Mozc"]}
         """);
         Verified(plan, done.RootElement);
+        DisplayStats("直连", new LiveStats(164, 94, 3614000, 4096000, 31981568, 33554432));
+        RouteInfo.Text = "登录前 SSH 握手耗时    直连 178 ms     系统代理 不可用     选用直连";
         State.Text = "输入法与键盘 · 已配置，VPS 复查通过。下次登录 X11 桌面后生效。";
         LinkState.Text = "只读验证通过  ·  Claude Code 2.1.0  ·  10:26:45";
         LinkState.Foreground = Green;
         Render("verified");
         AcceptState(probe.RootElement);
+        StopWatching();
         Unconfirmed("连接中断，请重新核实服务器状态。");
         Render("interrupted", 880, 620);
     }

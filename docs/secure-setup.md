@@ -2,6 +2,14 @@
 
 ## 实现前检查
 
+2026-12-30 ｜ 0.6.8，私人工作机启动时重连已记住的 VPS 管理账户、区分两种耗时并显示根分区用量。已核对[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[网络说明](https://code.claude.com/docs/en/network-config)和 [Windows 加密存储](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata)。仅复用本人授权保存的 SSH 凭据与信任记录，沿用入口测速及地区选项。允许一次只读检测，禁止自动批准指纹、打开桌面或重放维护变更。磁盘只读取根文件系统汇总值。无 Claude 登录、令牌、模型请求、计费或项目数据传输，不改变地区或网络资格。
+
+重开客户端仍需点击连接，两处毫秒读数容易混淆，磁盘仅在检测时显示可用容量。启动时校验地址、账户与主机指纹，失败后交还手动操作。顶栏显示实时延迟和资源使用率，登录前握手单列。窄窗口优先保留百分比，容量详情放入提示。以模拟账户、SSH 回环、合成布局和已授权客户端启动验证。
+
+2026-12-30 ｜ 0.6.7，个人工作机到本人 VPS 的 SSH 选路与状态显示。已核对[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)与[网络说明](https://code.claude.com/docs/en/network-config)。比较的是工作机的 SSH 入口路径，不改变服务器公网出口、Claude 网络、登录、地区资格、用量或计费。无模型访问，不向代理提交代理账户、项目或 Claude 凭据。系统代理可能看到连接来源、入口主机和端口。仅探测用户指定的 SSH 目标，探测不认证、不登记，不一致的主机指纹阻止登录。独立管理连接使用固定只读操作查询 Linux 汇总计数器，不提权、不写配置、不保留历史。日常身份仍只能查询受限版本。
+
+用户需要在配置和桌面中区分连接建立速度、实时交互延迟及主机占用。原页面只给出硬件容量。采用常驻状态栏和单独的握手对比，断开清空、缺测不显示为零。参考 [SafeCode 的入口选择](https://github.com/AllToBeNize/safe-code/blob/f1982aed5504cd058ceb589fbaeaf8092f0460e6/src/SafeCode.Core/SshRoute.cs)、[系统代理规则](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.defaultproxy?view=net-9.0)、[SSH.NET](https://sshnet.github.io/SSH.NET/api/Renci.SshNet.ConnectionInfo.html) 和 [Linux 统计口径](https://www.kernel.org/doc/html/latest/filesystems/proc.html)。用合成样本、SSH 回环和后台窗口验证选路、身份、失效、CPU 差分和内存占用。真实检查限已授权的入口和只读状态。
+
 2026-12-30 ｜ 0.6.6，个人独立维护。核对[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录规则](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[商标规范](https://www.anthropic.com/legal/trademark-guidelines)和 [CLI 参数](https://code.claude.com/docs/en/cli-reference)。保留现有地区确认，单项安装与一键配置共用普通账户及官方 APT 版本校验。仅检查版本，不能据此判断登录状态。无新增模型访问、凭据处理、收费、数据接收方或服务端口。剪贴板仅在授权的前台操作中请求文本，按方向、次数和时限验证，切换模式取消待处理请求。
 
 会话入口改用原创终端对话图形，保留原位置和可访问名称，避免品牌混淆。使用者应能从核验提示区分安装结果与未知的登录状态。用合成账户和剪贴板事件核对拒绝与成功分支，后台验证导航、窗口尺寸、断开恢复和版本提示。用户和开发机的实际使用地区、登录和费用仍按每次真实接入另行核实。

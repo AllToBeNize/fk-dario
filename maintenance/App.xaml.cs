@@ -40,7 +40,7 @@ public partial class App : Application
         catch { Shutdown(3); }
     }
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         if (e.Args.SequenceEqual(new[] { "--viewer-test" }))
@@ -69,6 +69,7 @@ public partial class App : Application
             return;
         }
         var main = new MainWindow();
+        bool reconnect = false;
         // Optional address for this launch only. Never initiate a connection or accept a host key.
         if (e.Args.SequenceEqual(new[] { "--prefill" }) &&
             Environment.GetEnvironmentVariable("JUSTCODE_SSH_HOST") is { Length: > 0 and <= 253 } host &&
@@ -77,9 +78,10 @@ public partial class App : Application
             main.Host.Text = host;
             main.InitialExit.Text = Environment.GetEnvironmentVariable("JUSTCODE_EXPECTED_EXIT") ?? "";
         }
-        else main.LoadProfile();
+        else reconnect = main.LoadProfile() && e.Args.Length == 0;
         Environment.SetEnvironmentVariable("JUSTCODE_SSH_HOST", null);
         Environment.SetEnvironmentVariable("JUSTCODE_EXPECTED_EXIT", null);
         main.Show();
+        if (reconnect) await main.ConnectAtStartup();
     }
 }

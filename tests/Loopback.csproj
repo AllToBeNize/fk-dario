@@ -14,6 +14,9 @@
     <Compile Remove="LayoutCheck.cs" />
     <Compile Remove="DesktopClipboardCheck.cs" />
     <Compile Include="../maintenance/VpsSession.cs" Link="VpsSession.cs"/>
+    <Compile Include="../maintenance/SshPath.cs" Link="SshPath.cs"/>
+    <Compile Include="../maintenance/LiveStats.cs" Link="LiveStats.cs"/>
+    <EmbeddedResource Include="../maintenance/metrics.py" LogicalName="metrics.py"/>
     <EmbeddedResource Include="../maintenance/provision.py" LogicalName="provision.py"/>
     <EmbeddedResource Include="../maintenance/network.py" LogicalName="network.py"/>
     <PackageReference Include="SSH.NET" Version="2026.0.1"/>

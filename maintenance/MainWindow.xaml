@@ -1,6 +1,7 @@
 <Window x:Class="JustCode.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:JustCode"
         Title="JustCode" ThemeMode="Dark" Background="#16171B" Foreground="#EBEFF5"
         FontFamily="Microsoft YaHei UI" FontSize="14" Width="1140" Height="820"
         MinWidth="850" MinHeight="555" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
@@ -187,6 +188,7 @@
         <Border Background="#1B1D21" BorderBrush="#303239" BorderThickness="0,0,0,1" Padding="16,10" DockPanel.Dock="Top">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" x:Name="StatusName" Foreground="#BCC5D3" FontSize="13" VerticalAlignment="Center"/>
+                <local:ServerStatus x:Name="Vitals" DockPanel.Dock="Right" Margin="8,0,24,0"/>
                 <Border DockPanel.Dock="Left" Width="24" Height="24" CornerRadius="6" Background="#90BFFF" Margin="2,0,10,0">
                     <Path Data="M5,6 L11,12 5,18 M12,18 L19,18" Stroke="#1B283B" StrokeThickness="1.8"/>
                 </Border>
@@ -245,6 +247,8 @@
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="DayResult" Text="尚未验证" Foreground="#B1BACA" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="DailyRoute" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                       Text="验证时自动比较直连和系统代理。代理可见 SSH 入口与端口。"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Panel}">
@@ -294,7 +298,9 @@
                                     <TextBlock x:Name="AddressNote" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0"
                                                Text="登录后核对出口，不改路由。只在本机加密保存地址和端口。"/>
                                 </DockPanel>
-                                <TextBlock x:Name="SshResult" Visibility="Collapsed" Margin="0,0,0,13" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="RouteHint" Style="{StaticResource Hint}" Margin="0,0,0,12" TextWrapping="Wrap"
+                                           Text="自动比较直连和系统代理。代理可见 SSH 入口与端口，不改变 VPS 出口。"/>
+                                <TextBlock x:Name="SshResult" Visibility="Collapsed" Margin="0,0,0,13" FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 <DockPanel x:Name="KeyPanel" Visibility="Collapsed">
                                     <Button Content="选择私钥" DockPanel.Dock="Right" Margin="12,6,0,12" Click="BrowseKey"/>
                                     <TextBox x:Name="KeyPath" AutomationProperties.Name="SSH 私钥路径" IsReadOnly="True"/>
@@ -342,6 +348,8 @@
                         </Border>
                     </StackPanel>
                 <StackPanel x:Name="ConfigurePage" Visibility="Collapsed">
+                    <TextBlock x:Name="RouteInfo" Visibility="Collapsed" Margin="0,0,0,13" Foreground="#B9D5FA" TextWrapping="Wrap"
+                               ToolTip="从发起连接到收到主机公钥。先比较成功次数，再比较每条线路较慢的一次握手，平局优先直连。顶栏是已连接后的实时往返延迟。"/>
                     <StackPanel x:Name="PlanTab">
                         <Border Style="{StaticResource Panel}" Background="#1D2633" BorderBrush="#384961" Padding="17,13">
                             <Grid>

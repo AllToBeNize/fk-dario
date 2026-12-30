@@ -7,7 +7,8 @@ using System.Windows.Controls;
 namespace JustCode;
 
 // The address pair is a local preference. It never grants SSH trust or modifies routing.
-internal sealed record AddressProfile(string Host, int Port, string ExpectedExit, string? Admin = null)
+internal sealed record AddressProfile(string Host, int Port, string ExpectedExit, string? Admin = null,
+    bool? Locate = null)
 {
     internal static string Location => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "VpsAddresses.dpapi");
@@ -63,9 +64,9 @@ public partial class MainWindow
         AddressNote.Foreground = Green;
     }
 
-    internal void LoadProfile()
+    internal bool LoadProfile()
     {
-        if (!File.Exists(AddressProfile.Location)) return;
+        if (!File.Exists(AddressProfile.Location)) return false;
         ForgetAddress.Visibility = Visibility.Visible;
         try
         {
@@ -75,13 +76,17 @@ public partial class MainWindow
             Port.Text = DayPort.Text = value.Port.ToString();
             if (value.Admin is { Length: > 0 and <= 32 }) Admin.Text = value.Admin;
             InitialExit.Text = value.ExpectedExit;
+            if (value.Locate == false) Manual.IsChecked = true;
             RefreshLogin();
             ShowSaved();
+            // An address alone must never select the default administrator for login.
+            return storedLogin && value.Admin == Admin.Text && RememberPassword.IsChecked == true;
         }
         catch
         {
             AddressNote.Text = "无法读取本机地址记录，请核对 Windows 用户或忘记地址后重新填写。";
             AddressNote.Foreground = Amber;
+            return false;
         }
     }
 
@@ -92,7 +97,7 @@ public partial class MainWindow
         {
             var (host, port) = ReadEndpoint();
             var profile = new AddressProfile(host, port, ExpectedIp(InitialExit.Text)?.ToString() ?? "",
-                storedLogin ? Admin.Text.Trim() : null);
+                storedLogin && RememberPassword.IsChecked == true ? Admin.Text.Trim() : null, Geo.IsChecked == true);
             profile.Save(AddressProfile.Location);
             if (profile != AddressProfile.Load(AddressProfile.Location)) throw new InvalidDataException();
             DayHost.Text = host;

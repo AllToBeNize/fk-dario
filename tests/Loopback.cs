@@ -1,5 +1,6 @@
 using JustCode;
 
+RouteChecks.Run();
 var port = int.Parse(Console.ReadLine()!);
 var expected = Console.ReadLine()!;
 var temporary = Console.ReadLine()!;
@@ -7,7 +8,8 @@ var login = new Login("127.0.0.1", port, "fixture", "", Console.ReadLine()!);
 bool Host(string fingerprint, bool approve) =>
     VpsSession.CheckHost(login.Host, port, fingerprint, () => approve, temporary);
 
-if (VpsSession.TestHost(login.Host, port).Pin != expected || Directory.EnumerateFiles(temporary).Any())
+var route = await PathChoice.Measure(login.Host, port);
+if (route.Key.Pin != expected || route.Path != SshPath.Direct || Directory.EnumerateFiles(temporary).Any())
     throw new Exception("handshake wrote a pin or received the wrong key");
 const string user = "justcode";
 using var device = Workstation.Open(login.Host, port, user, true, temporary);
@@ -24,7 +26,7 @@ if (Host(expected, false)) throw new Exception("unapproved host");
 var passwordDir = Path.Combine(temporary, "admin");
 var vault = new AdminPasswords(passwordDir, temporary);
 if (login.ToString().Contains(login.Secret)) throw new Exception("login details not redacted");
-using (var ssh = new VpsSession(login, key => key == expected && Host(key, true), vault))
+using (var ssh = new VpsSession(login, key => key == expected && Host(key, true), vault, route))
 {
     ssh.Connect();
     if (Directory.Exists(passwordDir)) throw new Exception("one-time password saved");
@@ -70,6 +72,21 @@ using (var ssh = new VpsSession(login, key => key == expected && Host(key, true)
         done.GetAwaiter().GetResult();
         if (desktop.ExitStatus != 0) throw new Exception("desktop shutdown");
     }
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+    var stats = new List<LiveStats>();
+    try
+    {
+        await ssh.MonitorAsync(sample =>
+        {
+            stats.Add(sample);
+            if (stats.Count == 2) stop.Cancel();
+        }, stop.Token);
+    }
+    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    if (stats.Count != 2 || stats[0].Cpu != 25 || stats[0].Memory != 75 || stats[0].Disk != 25 ||
+        stats[1].Cpu != 60 || stats[1].Memory != 25 || stats[1].Disk != 75 || stats.Any(x => x.RoundTripMs <= 0))
+        throw new Exception("SSH monitor samples");
+    Console.WriteLine("Read-only SSH round trips, CPU, memory, root disk and monitor shutdown passed.");
     try { other.Validate(receipt, "install"); throw new Exception("wrong user"); }
     catch (SetupException) { }
 }
@@ -106,6 +123,12 @@ if (!File.ReadAllBytes(Directory.GetFiles(passwordDir).Single()).SequenceEqual(c
     throw new Exception("failed login overwrote password");
 var empty = remember with { Secret = "" };
 var reopened = new AdminPasswords(passwordDir, temporary);
+var otherDevice = new AdminPasswords(Path.Combine(temporary, "other-device"), temporary);
+if (!reopened.CanReconnect(empty) || otherDevice.CanReconnect(empty) || reopened.CanReconnect(remember) ||
+    reopened.CanReconnect(empty with { Remember = false }) || reopened.CanReconnect(empty with { KeyPath = "key" }) ||
+    reopened.CanReconnect(empty with { User = "other" }) || reopened.CanReconnect(empty with { Port = port + 1 }) ||
+    reopened.CanReconnect(empty with { Host = "example.test" }))
+    throw new Exception("Unexpected automatic reconnect eligibility");
 using (var saved = new VpsSession(empty, key => Host(key, false), reopened))
 {
     saved.Connect();
@@ -121,9 +144,12 @@ File.WriteAllText(pinFile, "changed");
 try { using var ignored = new VpsSession(empty, _ => true, reopened); throw new Exception("wrong DPAPI scope"); }
 catch (SetupException) { }
 File.Delete(pinFile);
+if (reopened.CanReconnect(empty)) throw new Exception("Startup without a trusted host");
 try { using var ignored = new VpsSession(empty, _ => true, reopened); throw new Exception("missing pin"); }
 catch (SetupException) { }
+File.WriteAllText(pinFile, expected);
 reopened.Forget(login.Host, port, login.User);
-if (vault.Exists(login.Host, port, login.User)) throw new Exception("password still exists");
+if (vault.Exists(login.Host, port, login.User) || reopened.CanReconnect(empty))
+    throw new Exception("password still exists");
 Console.WriteLine("Password opt-in, retry, reload, pin checks, scope and forget passed.");
 Console.WriteLine("SSH probe, desktop I/O and EOF, network options, plan, progress, exit code DPAPI, workstation status and host pinning passed.");

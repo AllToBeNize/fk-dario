@@ -89,11 +89,12 @@ internal sealed class Workstation : IDisposable
         return package!;
     }
 
-    internal string Check(string knownHosts, string? expectedPackage = null)
+    internal string Check(string knownHosts, string? expectedPackage = null, PathChoice? route = null)
     {
         string? rejected = null;
         using var auth = new PrivateKeyAuthenticationMethod(Id, new ModernKeys(key));
-        var info = new ConnectionInfo(host, port, Id, auth) { Timeout = TimeSpan.FromSeconds(15) };
+        var info = (route?.Path ?? SshPath.Direct).For(host, port, Id, auth);
+        info.Timeout = TimeSpan.FromSeconds(15);
         using var client = new SshClient(info);
         client.HostKeyReceived += (_, e) =>
         {
@@ -101,6 +102,7 @@ internal sealed class Workstation : IDisposable
             var pin = "SHA256:" + Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('=');
             try
             {
+                route?.Check(pin);
                 e.CanTrust = VpsSession.CheckHost(host, port, pin, () => false, knownHosts);
                 if (!e.CanTrust) rejected = "未找到已确认的服务器指纹，请先通过配置页核对。";
             }

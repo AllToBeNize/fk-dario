@@ -18,6 +18,7 @@ internal sealed partial class DesktopWindow : Window
     private readonly string user;
     private readonly WebView2 viewer = new() { AllowExternalDrop = false };
     private readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 14 };
+    internal ServerStatus Vitals { get; } = new();
     private readonly CancellationTokenSource stop = new();
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim frames = new(12, 12);
@@ -50,9 +51,28 @@ internal sealed partial class DesktopWindow : Window
         DockPanel.SetDock(end, Dock.Right);
         bar.Children.Add(end);
         AddClipboard(bar, testing || ssh == null);
-        bar.Children.Add(status);
-        DockPanel.SetDock(bar, Dock.Top);
-        panel.Children.Add(bar);
+        var header = new Grid();
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        status.Margin = new Thickness(18, 0, 8, 0);
+        status.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(bar, 2);
+        header.Children.Add(status);
+        header.Children.Add(Vitals);
+        header.Children.Add(bar);
+        header.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 1000;
+            Grid.SetRow(Vitals, narrow ? 1 : 0);
+            Grid.SetColumn(Vitals, narrow ? 0 : 1);
+            Grid.SetColumnSpan(Vitals, narrow ? 3 : 1);
+            Vitals.Margin = narrow ? new Thickness(18, 0, 14, 8) : new Thickness(0);
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        panel.Children.Add(header);
         panel.Children.Add(viewer);
         Content = panel;
         Loaded += Start;
