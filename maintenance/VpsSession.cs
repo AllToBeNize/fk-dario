@@ -49,6 +49,8 @@ internal sealed partial class VpsSession : IDisposable
 
     internal PathChoice? Route { get; }
     internal bool Connected => client.IsConnected;
+    internal string DesktopScope(string user) => verifiedPin == null ? throw new InvalidOperationException() :
+        $"{client.ConnectionInfo.Host.ToLowerInvariant()}:{client.ConnectionInfo.Port}/{verifiedPin}/{user}";
 
     internal VpsSession(Login login, Func<string, bool> trust, AdminPasswords? passwords = null, PathChoice? route = null)
     {

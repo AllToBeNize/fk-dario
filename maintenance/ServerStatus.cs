@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace JustCode;
 
-// Shared by the main window and the modal desktop. No independent connection.
+// Both windows display the existing management connection's samples.
 public sealed class ServerStatus : StackPanel
 {
     private static readonly Brush TextColor = new SolidColorBrush(Color.FromRgb(219,229,243));

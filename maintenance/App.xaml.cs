@@ -43,6 +43,18 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.SequenceEqual(new[] { "--terminal-test" }))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var pane = new TerminalPane(null,"","",false);
+            var test = new Window {
+                Content = pane, Width = 800, Height = 600,
+                ShowActivated=false, ShowInTaskbar=false, Opacity=0, WindowStartupLocation=WindowStartupLocation.Manual,
+                Left=SystemParameters.VirtualScreenLeft-4096 };
+            pane.Ended += _ => { int code = pane.Result == "verified" ? 0 : 1; test.Close(); Shutdown(code); };
+            test.Show();
+            return;
+        }
         if (e.Args.SequenceEqual(new[] { "--viewer-test" }))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -62,7 +74,7 @@ public partial class App : Application
             try
             {
                 var window = new MainWindow();
-                window.CheckOffline();
+                await window.CheckOffline();
                 Shutdown(0);
             }
             catch { Shutdown(1); }
@@ -71,7 +83,26 @@ public partial class App : Application
         var main = new MainWindow();
         bool reconnect = false;
         // Optional address for this launch only. Never initiate a connection or accept a host key.
-        if (e.Args.SequenceEqual(new[] { "--prefill" }) &&
+        if (e.Args.SequenceEqual(new[] { "--tools" }))
+        {
+            // Daily startup can prefill a known address without signing in as administrator.
+            try
+            {
+                var address = AddressProfile.Load(AddressProfile.Location);
+                main.DayHost.Text = address.Host;
+                main.DayPort.Text = address.Port.ToString();
+            }
+            catch { /* Missing or unreadable preference: allow manual entry. */ }
+            var target = Environment.GetEnvironmentVariable("JUSTCODE_SSH_HOST");
+            if (target is { Length: > 0 and <= 253 } && Uri.CheckHostName(target) != UriHostNameType.Unknown)
+            {
+                main.DayHost.Text = target;
+                main.DayPort.Text = "22";
+            }
+            main.DailyTab.IsChecked = true;
+            main.BindShortcuts();
+        }
+        else if (e.Args.SequenceEqual(new[] { "--prefill" }) &&
             Environment.GetEnvironmentVariable("JUSTCODE_SSH_HOST") is { Length: > 0 and <= 253 } host &&
             Uri.CheckHostName(host) != UriHostNameType.Unknown)
         {
@@ -81,6 +112,8 @@ public partial class App : Application
         else reconnect = main.LoadProfile() && e.Args.Length == 0;
         Environment.SetEnvironmentVariable("JUSTCODE_SSH_HOST", null);
         Environment.SetEnvironmentVariable("JUSTCODE_EXPECTED_EXIT", null);
+        main.LoadWorkspace();
+        main.BindShortcuts();
         main.Show();
         if (reconnect) await main.ConnectAtStartup();
     }

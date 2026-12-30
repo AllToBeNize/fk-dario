@@ -203,7 +203,7 @@
                               Data="M6,3 H18 Q22,3 22,7 V14 Q22,18 18,18 H11 L6,22 V18 Q2,18 2,14 V7 Q2,3 6,3 Z M7,7.5 L10,10.5 L7,13.5 M13,13.5 H17"/>
                     </RadioButton>
                 <Border Width="29" Height="1" Margin="0,8" Background="#40454C"/>
-                    <RadioButton x:Name="ConfigTab" AutomationProperties.Name="VPS 配置" ToolTip="VPS 配置" Style="{StaticResource Nav}" IsChecked="True" Checked="ChangeTab">
+                    <RadioButton x:Name="ConfigTab" AutomationProperties.Name="设置" ToolTip="设置" Style="{StaticResource Nav}" IsChecked="True" Checked="ChangeTab">
                         <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" StrokeLineJoin="Round"
                               Data="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M9,12 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"/>
                     </RadioButton>
@@ -213,26 +213,41 @@
                     </RadioButton>
             </StackPanel>
         </Border>
-        <Border DockPanel.Dock="Bottom" Background="#1B1D21" BorderThickness="0,1,0,0" BorderBrush="#303239" Padding="24,12">
+        <Border x:Name="FooterBar" DockPanel.Dock="Bottom" Background="#1B1D21" BorderThickness="0,1,0,0" BorderBrush="#303239" Padding="24,12">
             <DockPanel MaxWidth="1020">
                 <Button x:Name="Primary" Content="连接并检测" DockPanel.Dock="Right" Click="OnPrimary" Background="#8FBBFF" Foreground="#142238" FontWeight="SemiBold" IsDefault="True"/>
                 <Button x:Name="Back" Content="断开管理连接" DockPanel.Dock="Right" Click="OnBack" Margin="0,0,12,0" Visibility="Collapsed"/>
+                <Button x:Name="DesktopReturn" Content="返回桌面" DockPanel.Dock="Right" Click="ReturnToDesktop" Margin="0,0,8,0" Visibility="Collapsed"/>
+                <Button x:Name="ReviewPending" Content="查看文件请求" DockPanel.Dock="Right" Click="ReviewRequested" Margin="0,0,8,0" Visibility="Collapsed" Background="#365883"/>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock x:Name="State" Foreground="#C0C9D7" Text="先检测服务器，确认配置后才会安装。" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
                     <ProgressBar x:Name="Activity" Height="3" IsIndeterminate="True" Foreground="#8FBBFF" Visibility="Collapsed" Margin="0,6,0,0"/>
                 </StackPanel>
             </DockPanel>
         </Border>
+        <local:SessionPanel x:Name="SessionDesk" Width="320" DockPanel.Dock="Left" Visibility="Collapsed"/>
+        <Grid>
         <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="24,20" MaxWidth="1020">
                 <TextBlock x:Name="PageTitle" Text="VPS 配置" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,14"/>
                 <StackPanel x:Name="DailyPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Panel}" Background="Transparent" BorderBrush="Transparent" Padding="0">
+                        <StackPanel HorizontalAlignment="Center" Margin="20,120,20,0">
+                            <TextBlock Text="开始一个新会话" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="HomeNote" Style="{StaticResource Hint}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="560"
+                                       Text="连接已在设置中完成。点击「新建会话」启动 Claude Code。"/>
+                            <Button x:Name="HomeNewSession" Content="＋ 新建会话" Click="NewSessionClick" Background="#8FBBFF" Foreground="#142238"
+                                    FontWeight="SemiBold" Margin="0,24,0,0" Padding="22,10" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="DailySettings" Visibility="Collapsed">
                     <Border Style="{StaticResource Panel}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Section}" Text="工作机通道"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="使用已登记的本机密钥查询 Claude Code 安装版本。请填写登记时使用的服务器地址和普通工作账户。"/>
-                            <Grid Margin="0,16,0,4">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="94"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Section}" Text="Claude Code 终端"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="填写已核对指纹的服务器和官方 CLI 所用的普通账户。底部验证只查询版本。"/>
+                            <Grid x:Name="DayEndpoint" Margin="0,12,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="1.6*"/><ColumnDefinition Width="86"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,12,0">
                                     <TextBlock Text="SSH 入口"/>
                                     <TextBox x:Name="DayHost" MaxLength="253" TextChanged="DailyEdited" AutomationProperties.Name="工作机 SSH 入口"/>
@@ -246,6 +261,14 @@
                                     <TextBox x:Name="DayUser" Text="justcode" MaxLength="31" TextChanged="DailyEdited" AutomationProperties.Name="普通工作账户"/>
                                 </StackPanel>
                             </Grid>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button x:Name="OpenCli" Click="OpenTerminal" Content="打开 Claude 终端" Background="#28558B" Margin="0,0,8,6"/>
+                                <Button x:Name="ResumeCli" Click="OpenTerminal" Content="恢复所选会话" Margin="0,0,8,6"/>
+                                <Button x:Name="PrepareCli" Click="PrepareTerminal" Content="终端公钥" Margin="0,0,0,6"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="CliStatus" Foreground="#A9CEFF" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                Text="先在下方选择项目，首次使用需独立授权终端公钥。未连接工具时仅对话。"/>
+                            <TextBox x:Name="CliPublic" IsReadOnly="True" Visibility="Collapsed" TextWrapping="Wrap" MaxHeight="108" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="终端授权资料"/>
                             <TextBlock x:Name="DayResult" Text="尚未验证" Foreground="#B1BACA" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="DailyRoute" Style="{StaticResource Hint}" TextWrapping="Wrap"
                                        Text="验证时自动比较直连和系统代理。代理可见 SSH 入口与端口。"/>
@@ -253,8 +276,42 @@
                     </Border>
                     <Border Style="{StaticResource Panel}">
                         <StackPanel>
-                            <TextBlock Text="日常会话暂未开放" FontWeight="SemiBold"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="还需验证设备、项目和终端隔离。当前只允许查版本，无法打开远程终端、登录或调用模型。"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="StopTools" Visibility="Collapsed" Click="StopToolLink" Content="断开回连"/>
+                                <TextBlock Style="{StaticResource Section}" Text="Claude Code 工具回连" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ToolStatus" AutomationProperties.LiveSetting="Polite" Foreground="#A9CEFF"
+                                       Text="未连接 · 需要独立授权的 SSH 工具入口。"/>
+                            <TextBlock x:Name="RootLabel" Style="{StaticResource Hint}" Text="选择本机项目。项目路径只在本机显示。"/>
+                            <StackPanel x:Name="PrepareTools">
+                                <WrapPanel Margin="0,12,0,5">
+                                    <Button x:Name="ChooseRoot" Click="PickWorkspace" Content="选择项目" Margin="0,0,8,6"/>
+                                    <Button x:Name="ShowPublic" Click="PrepareKey" Content="准备专用公钥" Margin="0,0,8,6"/>
+                                    <Button x:Name="StartTools" Click="StartToolLink" Content="连接工具通道" Margin="0,0,0,6" Background="#28558B"/>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Hint}" Text="本机生成公钥，需独立维护授权。回连后本地读取、修改、新建和命令由 Claude Code 的权限提示控制，JustCode 不再二次授权。"/>
+                                <TextBox x:Name="PublicDetails" IsReadOnly="True" Visibility="Collapsed" TextWrapping="Wrap"
+                                         MaxHeight="128" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="工具入口授权信息和公钥"/>
+                            </StackPanel>
+                            <StackPanel x:Name="ApprovalPane" Visibility="Collapsed">
+                                <TextBlock x:Name="RequestLabel" Text="请求一份项目文本" FontWeight="SemiBold" Margin="0,14,0,0"/>
+                                <TextBlock Style="{StaticResource Hint}" Text="由你选择要发送的项目文本；正文会进入官方会话。90 秒后自动拒绝。"/>
+                                <TextBlock x:Name="FileLabel" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBox x:Name="Excerpt" IsReadOnly="True" IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap"
+                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Height="154" FontFamily="Consolas" AutomationProperties.Name="本次请求的本机预览"/>
+                                <WrapPanel>
+                                    <Button x:Name="DenyText" Content="拒绝" Click="DenyExcerpt" Margin="0,0,8,0"/>
+                                    <Button x:Name="PreviewText" Content="选择文本文件" Click="PickText" Margin="0,0,8,0"/>
+                                    <Button x:Name="AllowText" IsEnabled="False" Content="仅发送这一次" Click="AllowExcerpt" Background="#28558B"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Panel}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Section}" Text="在官方终端对话"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="已有桌面可直接切回终端。新版桌面顶部的「会话」可填入左侧命令，由你回车确认。内嵌终端使用服务器指定的 CLI 路径。"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="从齿轮页打开 XFCE 远程桌面。收起桌面即可回到这里审批文件，切页会保留管理连接。"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -493,5 +550,7 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+            <Grid x:Name="TerminalHost" Visibility="Collapsed"/>
+        </Grid>
     </DockPanel>
 </Window>

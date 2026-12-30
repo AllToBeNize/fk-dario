@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Controls;
 
 namespace JustCode;
 
@@ -11,6 +12,8 @@ public partial class MainWindow
 {
     internal void CheckLayout()
     {
+        SessionDesk.OpenSession = null;
+        workspace = null;
         var root = (FrameworkElement)Content;
         var output = Path.GetFullPath("tests/obj/visual");
         Directory.CreateDirectory(output);
@@ -33,6 +36,63 @@ public partial class MainWindow
         Render("connect");
         DailyTab.IsChecked = true;
         Render("daily", 810, 555);
+        if (!OpenCli.IsTabStop || !PrepareCli.Focusable || !ResumeCli.IsTabStop) throw new InvalidOperationException();
+        OpenCli.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!CliStatus.Text.Contains("选择本机项目") || terminal != null) throw new InvalidOperationException();
+        Render("terminalMissingProject",810,555);
+        DayHost.Text = "192.0.2.10";
+        var profile = Directory.CreateDirectory(Path.Combine(output,Guid.NewGuid().ToString("N"))).FullName;
+        SessionDesk.Bind("device-a/project-a",null,profile);
+        SessionDesk.Model.SelectedIndex = 1;
+        SessionDesk.Effort.SelectedIndex = 3;
+        SessionDesk.Mode.SelectedIndex = 1;
+        SessionDesk.TitleEdit.Text = "本机示例";
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(SessionDesk.RenameShortcut);
+        Click(SessionDesk.Defaults);
+        Click(SessionDesk.AddSession);
+        Click(SessionDesk.Launch);
+        using (var launch = JsonDocument.Parse(SessionDesk.LaunchRequest(new string('a',32),true,null)))
+        {
+            if (!launch.RootElement.GetProperty("resume").GetBoolean() ||
+                launch.RootElement.GetProperty("link").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("unexpected terminal request");
+        }
+        string proposed = SessionDesk.Preview.Text;
+        if (!proposed.Contains("--model sonnet --effort high --permission-mode plan") ||
+            proposed.Contains("本机示例") || !SessionDesk.Insert.Focusable || !AllowText.IsTabStop)
+            throw new InvalidOperationException("shortcut settings");
+        SessionDesk.Bind("device-a/project-b",null,profile);
+        if (SessionDesk.Sessions.Items.Count != 1 || SessionDesk.Model.SelectedIndex != 0)
+            throw new InvalidOperationException("cross project");
+        SessionDesk.Bind("device-b/project-a",null,profile);
+        if (SessionDesk.Sessions.Items.Count != 1) throw new InvalidOperationException("cross device");
+        SessionDesk.Bind("device-a/project-a",null,profile);
+        Click(SessionDesk.Launch);
+        if (SessionDesk.Preview.Text != proposed || SessionDesk.Sessions.Items.Count != 2)
+            throw new InvalidOperationException("shortcut reload");
+        Click(SessionDesk.Resume);
+        if (!SessionDesk.Preview.Text.Contains("--resume")) throw new InvalidOperationException("resume");
+        SessionDesk.Sessions.SelectedIndex = 1;
+        if (SessionDesk.TitleEdit.Text != "本机示例" || SessionDesk.Insert.IsEnabled)
+            throw new InvalidOperationException("stale preview");
+        SessionDesk.SetLink("01234567890123456789","jct_012345678901234567890123");
+        Click(SessionDesk.Launch);
+        if (!SessionDesk.Preview.Text.Contains("--mcp-config")) throw new InvalidOperationException("tool command");
+        SessionDesk.SetLink(null,null);
+        if (SessionDesk.Preview.Text != "") throw new InvalidOperationException("expired command");
+        Render("sessions", 1120, 805);
+        ToggleTools(true);
+        ToolStatus.Text = "MCP 已就绪 · 等待请求，逐次审批。";
+        ApprovalPane.Visibility = Visibility.Visible;
+        Excerpt.Text = "fixture sample";
+        AllowText.IsEnabled = true;
+        Render("approval", 1018, 747);
+        Body.ScrollToEnd();
+        Render("approvalScrolled", 1018, 747);
+        ClearRequest();
+        ToggleTools(false);
+        HidePublicKey();
         ConfigTab.IsChecked = true;
         Host.Text = "192.0.2.10";
         KeyMode.IsChecked = true;
@@ -76,6 +136,25 @@ public partial class MainWindow
         LinkState.Text = "只读验证通过  ·  Claude Code 2.1.0  ·  10:26:45";
         LinkState.Foreground = Green;
         Render("verified");
+        using (var link = new CancellationTokenSource())
+        {
+            toolStop = link;
+            activeDesktop = new DesktopWindow(null, "fixture", testing:true);
+            ToggleTools(true);
+            approval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ToolStatus.Text = "MCP 已就绪 · 等待请求，逐次审批。";
+            ApprovalPane.Visibility = Visibility.Visible;
+            ConfigTab.IsChecked = true;
+            RefreshControls();
+            Render("desktopPending", 820, 555);
+            DailyTab.IsChecked = true;
+            Render("desktopDaily", 820, 555);
+            ClearRequest();
+            activeDesktop = null;
+            toolStop = null;
+            ToggleTools(false);
+            ConfigTab.IsChecked = true;
+        }
         AcceptState(probe.RootElement);
         StopWatching();
         Unconfirmed("连接中断，请重新核实服务器状态。");

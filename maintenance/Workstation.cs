@@ -38,7 +38,8 @@ internal sealed class Workstation : IDisposable
         finally { CryptographicOperations.ZeroMemory(pem); }
     }
 
-    internal static Workstation Open(string host, int port, string user, bool create, string? directory = null)
+    internal static Workstation Open(string host, int port, string user, bool create, string? directory = null,
+        string missing = "本机没有对应密钥。请核对原连接地址和账户，或在配置页登记本机。")
     {
         if (!Regex.IsMatch(user, @"\A[a-z_][a-z0-9_-]{0,30}\z") || user is "root" or "nobody" ||
             user.StartsWith("jcl_", StringComparison.Ordinal) || port is < 1 or > 65535 ||
@@ -57,7 +58,7 @@ internal sealed class Workstation : IDisposable
             }
             else
             {
-                if (!create) throw new SetupException("本机没有对应密钥。请核对原连接地址和账户，或在配置页登记本机。");
+                if (!create) throw new SetupException(missing);
                 Directory.CreateDirectory(directory);
                 using var rsa = RSA.Create(3072);
                 der = rsa.ExportRSAPrivateKey();
@@ -130,4 +131,6 @@ internal sealed class Workstation : IDisposable
     }
 
     public void Dispose() => key.Dispose();
+
+    internal ModernKeys Signer() => new(key);
 }

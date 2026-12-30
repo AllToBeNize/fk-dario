@@ -24,6 +24,7 @@ class RFB {
     }
     addEventListener(type, fn) { handlers[type] = fn; }
     sendKey(key, code, down) { keys.push([code, down]); }
+    focus() {}
     clipboardPasteFrom(value) { this._clipboardText = value; pasted.push(value); }
 }
 const window = {chrome:{webview:bridge}, addEventListener(type, fn){handlers[type]=fn;}};
@@ -105,4 +106,26 @@ incoming({paste:true,text:"inactive"});
 assert.equal(pasted.length,2);
 incoming({mode:0});
 assert.equal(press("KeyV"),false);
-console.log("Keyboard shortcuts, Unicode, one-shot requests, direction, timeout, revocation and focus passed.");
+const start = keys.length;
+const command = '~/.local/bin/claude --session-id 12345678-0123-4321-a123-0123456789ab --model sonnet --effort high --permission-mode plan --tools "" --strict-mcp-config';
+const linked = "JUSTCODE_SESSION=0123456789abcdef0123 " + command + " --mcp-config /etc/justcode/jct_0123456789abcdef01234567.json";
+for (const shortcut of [linked + "\n",linked.replace("/etc/", "/tmp/"),linked.replace(command, "pwd"),linked.replace("jct_", "../")]) incoming({shortcut});
+for (const shortcut of ["/model\n", "/model; x", "/foo", "pwd", command + " extra", command + " --restricted"]) incoming({shortcut});
+focus = false;
+incoming({shortcut:"/model"});
+assert.equal(keys.length,start);
+focus = true;
+for (const shortcut of ["/model", "/effort", "/resume", command]) incoming({shortcut});
+assert.equal(keys.length,start + 20 + command.length);
+incoming({shortcut:linked});
+assert.equal(keys.length,start + 20 + command.length + linked.length);
+const allpass = command.replace("--permission-mode plan", "--permission-mode bypassPermissions");
+const linkedAllpass = "JUSTCODE_SESSION=0123456789abcdef0123 " + allpass + " --mcp-config /etc/justcode/jct_0123456789abcdef01234567.json";
+const allpassStart = keys.length;
+incoming({shortcut:allpass});
+incoming({shortcut:linkedAllpass});
+assert.equal(keys.length, allpassStart + allpass.length + linkedAllpass.length);
+incoming({shortcut:allpass.replace("--permission-mode bypassPermissions", "--permission-mode bypassPermissions --restricted")});
+assert.equal(keys.length, allpassStart + allpass.length + linkedAllpass.length);
+assert.equal(pasted.length,2);
+console.log("Keyboard, Unicode, single-use clipboard, focus and CLI shortcut allowlist passed.");

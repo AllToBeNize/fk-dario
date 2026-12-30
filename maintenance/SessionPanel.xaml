@@ -1,0 +1,147 @@
+<UserControl x:Class="JustCode.SessionPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#E9EDF4" Background="#1C2027">
+    <UserControl.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Desc" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="#B3BECE"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,6,0,8"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#303946"/>
+            <Setter Property="Foreground" Value="#E9F1FF"/>
+            <Setter Property="Margin" Value="0,3,5,3"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".8"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#A7D6FF"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value=".4"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Foreground" Value="#E9F1FF"/>
+            <Setter Property="Margin" Value="0,4,0,10"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border x:Name="Field" CornerRadius="5" Background="#252D38" BorderBrush="#566476" BorderThickness="1" Padding="9,3">
+                                <DockPanel>
+                                    <Path DockPanel.Dock="Right" Stroke="#AAC3E8" StrokeThickness="1.5" Data="M0,0 L4,4 8,0" VerticalAlignment="Center"/>
+                                    <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Border>
+                            <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                                <Border Background="#252D38" BorderBrush="#566476" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}">
+                                    <ItemsPresenter/>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#A7D6FF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#E9F1FF"/>
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="Option" Padding="9,7" Background="Transparent"><ContentPresenter/></Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#37537A"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,16,12,18">
+            <DockPanel>
+                <Button x:Name="AddSession" DockPanel.Dock="Right" Content="＋ 新建会话" Click="Add" Background="#2D5792"/>
+                <TextBlock Text="会话" FontSize="18" FontWeight="SemiBold"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Desc}" Text="本机快捷方式 · 不读取服务器聊天记录"/>
+            <ListBox x:Name="Sessions" MaxHeight="300" MinHeight="80" SelectionChanged="SelectSession"
+                     AutomationProperties.Name="会话快捷方式" Background="#15191F" Foreground="#E9EFF8"
+                     BorderBrush="#414B5B" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="6,4">
+                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                            <TextBlock Text="{Binding Summary}" Foreground="#A4B5CB" FontSize="12"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Button x:Name="OpenSelected" Content="继续所选会话" Click="OpenSelectedClick" Background="#2C568D" Margin="0,8,0,0"/>
+            <Expander Header="会话设置" Foreground="#DEE6F2" Margin="0,12,0,0">
+                <StackPanel Margin="0,6,0,0">
+                    <DockPanel Margin="0,4,0,0">
+                        <Button DockPanel.Dock="Right" Content="移除" Click="Remove"/>
+                        <Button x:Name="RenameShortcut" DockPanel.Dock="Right" Content="改名" Click="Rename"/>
+                        <TextBox x:Name="TitleEdit" MaxLength="36" VerticalContentAlignment="Center" Margin="0,3,6,3" Padding="6,3"
+                                 AutomationProperties.Name="仅本机显示的会话名"/>
+                    </DockPanel>
+                    <Border Height="1" Background="#39424F" Margin="0,8,0,8"/>
+                    <TextBlock Text="本次启动" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="DefaultLabel" Style="{StaticResource Desc}"/>
+                    <DockPanel>
+                        <Button x:Name="Defaults" Content="设为默认" ToolTip="将模型、强度和权限模式用于新建的本机快捷方式" DockPanel.Dock="Right" Click="SaveDefaults" Margin="8,4,5,10"/>
+                        <ComboBox x:Name="Model" AutomationProperties.Name="模型" SelectionChanged="ChangeSetting"/>
+                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="推理强度"/>
+                            <ComboBox x:Name="Effort" AutomationProperties.Name="推理强度" SelectionChanged="ChangeSetting"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="权限模式"/>
+                            <ComboBox x:Name="Mode" AutomationProperties.Name="权限模式" SelectionChanged="ChangeSetting"/>
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox x:Name="Native" Foreground="#CDD7E8" Content="桌面命令使用 ~/.local/bin/claude" Click="ChangePath"/>
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button x:Name="Launch" Content="新开此会话" Click="PrepareLaunch" Tag="new" Background="#2C568D"/>
+                        <Button x:Name="Resume" Content="恢复此会话" Click="PrepareLaunch" Tag="resume"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Desc}" Text="在空白终端启动或恢复。已有对话请用下方的官方选择器。"/>
+                    <TextBlock Text="在 Claude 输入框内" FontSize="15" FontWeight="SemiBold"/>
+                    <WrapPanel Margin="0,5,0,0">
+                        <Button Content="历史会话" Click="Selector" Tag="/resume"/>
+                        <Button Content="切模型" Click="Selector" Tag="/model"/>
+                        <Button Content="调强度" Click="Selector" Tag="/effort"/>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Desc}" Text="空闲时用 Shift+Tab 切换模式。「全部允许」使用 bypassPermissions；服务器端仍禁用内置工具。"/>
+                    <TextBox x:Name="Preview" IsReadOnly="True" TextWrapping="Wrap" Padding="8" MinHeight="40" Visibility="Collapsed"
+                             Foreground="#CEE3FF" Background="#12161C" BorderBrush="#46536B" FontFamily="Consolas"
+                             AutomationProperties.Name="待填入的命令" IsUndoEnabled="False"/>
+                    <Button x:Name="Insert" Content="填入远程输入框，不回车" Click="InsertTemplate" Margin="0,4,0,4" IsEnabled="False" Visibility="Collapsed"/>
+                </StackPanel>
+            </Expander>
+            <TextBlock x:Name="Note" Style="{StaticResource Desc}" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

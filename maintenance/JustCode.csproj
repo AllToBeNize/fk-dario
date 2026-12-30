@@ -11,12 +11,14 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishSingleFile>true</PublishSingleFile>
     <DebugType>none</DebugType>
-    <Version>0.6.8</Version>
+    <Version>0.6.22</Version>
   </PropertyGroup>
   <ItemGroup>
     <None Update="Icons.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <EmbeddedResource Include="obj/desktop/novnc.tgz" LogicalName="novnc.tgz" />
+    <EmbeddedResource Include="obj/desktop/xterm.tgz" LogicalName="xterm.tgz"/>
+    <EmbeddedResource Include="obj/desktop/fit.tgz" LogicalName="fit.tgz"/>
     <EmbeddedResource Include="viewer/*" LogicalName="viewer/%(Filename)%(Extension)" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <EmbeddedResource Include="foundation.py" LogicalName="foundation.py" />

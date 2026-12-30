@@ -1,6 +1,21 @@
 using JustCode;
 
+if (args is ["terminal"])
+{
+    await ToolChecks.Terminal();
+    return;
+}
+if (args is ["bridge"])
+{
+    await ToolChecks.Bridge();
+    return;
+}
 RouteChecks.Run();
+if (args is ["tools"])
+{
+    await ToolChecks.Run(Console.ReadLine()!);
+    return;
+}
 var port = int.Parse(Console.ReadLine()!);
 var expected = Console.ReadLine()!;
 var temporary = Console.ReadLine()!;

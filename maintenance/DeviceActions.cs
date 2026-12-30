@@ -33,6 +33,8 @@ public partial class MainWindow
     private void DailyEdited(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized || busy) return;
+        HidePublicKey();
+        BindShortcuts();
         DailyRoute.Text = "验证时自动比较直连和系统代理。代理可见 SSH 入口与端口。";
         DayResult.Text = "尚未验证";
         DayResult.Foreground = Muted;
@@ -58,7 +60,7 @@ public partial class MainWindow
             string package = await Task.Run(() => key.Check(KnownHosts, route: route));
             DayResult.Foreground = Green;
             DayResult.Text = $"只读通道已验证  ·  {user}  ·  Claude Code {package}  ·  {DateTime.Now:HH:mm:ss}";
-            State.Text = "查询完成，已断开只读连接。会话仍未开放。";
+            State.Text = "版本查询完成，已断开只读连接。工具回连需独立验证。";
         }
         catch (Exception ex)
         {

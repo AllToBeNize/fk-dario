@@ -24,6 +24,41 @@ internal sealed partial class DesktopWindow : Window
     private readonly SemaphoreSlim frames = new(12, 12);
     private readonly Channel<byte[]> input = Channel.CreateBounded<byte[]>(512);
     private bool closing, finished, closeRequested;
+    private bool endSelected;
+    private readonly SessionPanel sidebar = new() { Width = 330, Visibility = Visibility.Collapsed };
+    private readonly Button review = new() { Content = "文件待审批", Visibility = Visibility.Collapsed,
+        Padding = new Thickness(8,6,8,6), Margin = new Thickness(0,0,4,0) };
+    internal event EventHandler? Review;
+    private ToolAttachment? attachment;
+    private bool shortcutsLoaded;
+    internal void SetReview(bool pending) => review.Visibility = pending && attachment != null
+        ? Visibility.Visible : Visibility.Collapsed;
+
+    internal void SetAttachment(ToolAttachment? value)
+    {
+        var next = value != null && ssh != null && value.For(ssh.DesktopScope(user)) ? value : null;
+        if (next == attachment) return;
+        bool sameProject = next != null && next.Root == attachment?.Root;
+        attachment = next;
+        if (next == null) SetReview(false);
+        if (!shortcutsLoaded) return;
+        if (sameProject) sidebar.SetLink(next?.Session, next?.Device);
+        else LoadShortcuts();
+    }
+
+    private void LoadShortcuts()
+    {
+        if (ssh == null || closing) return;
+        var scope = ssh.DesktopScope(user);
+        sidebar.Bind(attachment == null ? scope : scope + "/" + attachment.Root, value =>
+        {
+            if (!connected || closing || !IsActive) return;
+            viewer.Focus();
+            viewer.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { shortcut = value }));
+        });
+        sidebar.SetLink(attachment?.Session, attachment?.Device);
+        shortcutsLoaded = true;
+    }
     private volatile bool connected;
     internal bool Verified { get; private set; }
     private const string ClosedMessage = "桌面已关闭。";
@@ -47,10 +82,31 @@ internal sealed partial class DesktopWindow : Window
         var end = new Button { Content = "结束桌面", Padding = new Thickness(16, 6, 16, 6),
             Background = new SolidColorBrush(Color.FromRgb(57, 66, 82)), Foreground = Brushes.White,
             BorderBrush = Brushes.Transparent };
-        end.Click += (_, _) => Close();
+        end.Click += (_, _) => { endSelected = true; Close(); endSelected = false; };
         DockPanel.SetDock(end, Dock.Right);
         bar.Children.Add(end);
         AddClipboard(bar, testing || ssh == null);
+        review.Click += (_, _) => Review?.Invoke(this, EventArgs.Empty);
+        var sessions = new Button { Content = "会话", Padding = new Thickness(12,6,12,6), Margin = new Thickness(0,0,4,0) };
+        var minimize = new Button { Content = "收起", Padding = new Thickness(12,6,12,6), Margin = new Thickness(0,0,4,0),
+            ToolTip = "最小化到任务栏，保持当前连接。断网仍可能结束桌面。" };
+        foreach (var action in new[] {minimize, sessions, review})
+        {
+            action.Foreground = Brushes.White;
+            action.Background = end.Background;
+            action.BorderBrush = Brushes.Transparent;
+            DockPanel.SetDock(action, Dock.Right);
+            bar.Children.Add(action);
+        }
+        minimize.Click += (_,_) => WindowState = WindowState.Minimized;
+        sessions.Click += (_,_) =>
+        {
+            if (!connected || closing || testing || ssh == null) return;
+            bool show = sidebar.Visibility != Visibility.Visible;
+            if (show) LoadShortcuts();
+            sidebar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            sessions.Content = show ? "收起会话" : "会话";
+        };
         var header = new Grid();
         header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -65,7 +121,7 @@ internal sealed partial class DesktopWindow : Window
         header.Children.Add(bar);
         header.SizeChanged += (_, e) =>
         {
-            bool narrow = e.NewSize.Width < 1000;
+            bool narrow = e.NewSize.Width < 1190;
             Grid.SetRow(Vitals, narrow ? 1 : 0);
             Grid.SetColumn(Vitals, narrow ? 0 : 1);
             Grid.SetColumnSpan(Vitals, narrow ? 3 : 1);
@@ -73,6 +129,8 @@ internal sealed partial class DesktopWindow : Window
         };
         DockPanel.SetDock(header, Dock.Top);
         panel.Children.Add(header);
+        DockPanel.SetDock(sidebar, Dock.Left);
+        panel.Children.Add(sidebar);
         panel.Children.Add(viewer);
         Content = panel;
         Loaded += Start;
@@ -84,6 +142,11 @@ internal sealed partial class DesktopWindow : Window
         if (finished) return;
         e.Cancel = true;
         if (closing) return;
+        if (connected && !endSelected)
+        {
+            WindowState = WindowState.Minimized;
+            return;
+        }
         if (connected && MessageBox.Show(this, "退出会结束本次 XFCE 会话。请先保存打开的文件。继续吗？",
             "结束远程桌面", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
@@ -302,6 +365,9 @@ internal sealed partial class DesktopWindow : Window
         await Feed([0, 64, 0, 64, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0, 0, 0, 0, 2, 74, 67]);
         while (!connected) await Task.Delay(40, timeout.Token);
         await ExerciseClipboard(Feed, timeout.Token);
+        Close();
+        if (closing || WindowState != WindowState.Minimized || stop.IsCancellationRequested)
+            throw new InvalidDataException();
         Verified = true;
     }
 }

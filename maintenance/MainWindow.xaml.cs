@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SessionDesk.OpenSession = resume => _ = StartSessionAsync(resume);
         ((FrameworkElement)Content).SizeChanged += (_, e) => Vitals.ShowCapacities(e.NewSize.Width >= 1010);
         Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         BuildList();
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
         MaxHeight = SystemParameters.WorkArea.Height;
         MaxWidth = SystemParameters.WorkArea.Width;
         Height = Math.Min(Height, MaxHeight);
+        ChangeTab(this, new RoutedEventArgs());
     }
 
     private void AuthChanged(object sender, RoutedEventArgs e)
@@ -183,6 +185,13 @@ public partial class MainWindow : Window
         EntryOptions.IsExpanded = false;
         ResetLink();
         AcceptState(data);
+        if (DayHost.Text.Length == 0 && toolStop == null && workspace == null)
+        {
+            DayHost.Text = Host.Text.Trim();
+            DayPort.Text = Port.Text.Trim();
+            DayUser.Text = User.Text.Trim();
+            BindShortcuts();
+        }
         ConnectPage.Visibility = Visibility.Collapsed;
         ConfigurePage.Visibility = Back.Visibility = Visibility.Visible;
         ChangeTab(this, new RoutedEventArgs());
@@ -205,12 +214,8 @@ public partial class MainWindow : Window
     private void SetBusy(bool value, string? label = null)
     {
         busy = value;
-        Primary.IsEnabled = !value;
-        DailyPage.IsEnabled = Rail.IsEnabled = !value;
+        RefreshControls();
         if (value) State.Foreground = Ink;
-        Back.IsEnabled = !value;
-        ConnectPage.IsEnabled = !value;
-        ConfigurePage.IsEnabled = !value;
         Activity.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         if (label != null) State.Text = label;
     }
@@ -223,7 +228,12 @@ public partial class MainWindow : Window
     {
         if (busy) return;
         if (automatic && (session != null || ConfigTab.IsChecked != true)) return;
-        if (DailyTab.IsChecked == true) { await CheckDaily(); return; }
+        if (DailyTab.IsChecked == true)
+        {
+            if (toolStop == null) await CheckDaily();
+            return;
+        }
+        if (activeDesktop != null) return;
         bool applying = session != null;
         try
         {
@@ -267,8 +277,6 @@ public partial class MainWindow : Window
                 ShowProbe(data, host);
                 if (profile != null && !profileFailed && !session!.SaveFailed)
                 {
-                    DayHost.Text = host;
-                    DayPort.Text = port.ToString();
                     ShowSaved();
                 }
                 ShowLoginResult(session!, automatic, profileFailed);
@@ -333,50 +341,99 @@ public partial class MainWindow : Window
 
     private void OpenDesktop(object sender, RoutedEventArgs e)
     {
-        if (busy || !permitted || needsCheck || session == null || !OpenScreen.IsEnabled) return;
+        if (busy || activeDesktop != null || DailyTab.IsChecked == true || !permitted || needsCheck ||
+            session is not { Connected: true } || !OpenScreen.IsEnabled) return;
         try
         {
             string user = SelectedUser();
             if (Value(actual, "user") != user || user == Admin.Text.Trim() || !Flag(actual, "screenReady") ||
                 !Flag(actual, "desktopReady") || Value(actual, "account") != "present")
                 throw new SetupException("请先核对桌面组件和普通账户。");
-            SetBusy(true, "桌面使用独立的 SSH 图形通道。结束桌面后可继续维护。");
-            var window = new DesktopWindow(session, user) { Owner = this };
+            var window = new DesktopWindow(session, user);
             activeDesktop = window;
+            window.SetAttachment(terminal == null ? attached : null);
+            window.Review += ShowDesktopRequest;
             window.Vitals.Display(session.Route?.Path.Label, latest, compact: true, missing: missingSample);
-            try { window.ShowDialog(); }
-            finally { activeDesktop = null; }
-            UpdateRows();
-            Report(window.Result);
-            State.Foreground = window.Verified ? Green : Amber;
-            if (window.Interrupted)
-            {
-                ScreenNote.Text = window.Result;
-                ScreenNote.Foreground = Amber;
-            }
+            window.Closed += DesktopClosed;
+            RefreshControls();
+            State.Text = "桌面已打开。可切到日常会话审批，结束桌面后可继续维护。";
+            window.Show();
         }
         catch (Exception ex)
         {
-            State.Foreground = Red;
+            activeDesktop = null;
+            RefreshControls();
+            State.Foreground = ScreenNote.Foreground = Red;
             ScreenNote.Text = State.Text = ex is SetupException ? ex.Message : "本机查看器启动失败，请检查 WebView2 运行时。";
-            ScreenNote.Foreground = Red;
         }
-        finally { SetBusy(false); }
     }
 
-    private void OnBack(object sender, RoutedEventArgs e) => Reset();
+    private void ShowDesktopRequest(object? sender, EventArgs e)
+    {
+        if (sender != activeDesktop || !HasPendingRequest || busy) return;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        ReviewRequested(this, new RoutedEventArgs());
+    }
+
+    private void DesktopClosed(object? sender, EventArgs e)
+    {
+        if (sender is not DesktopWindow window || window != activeDesktop) return;
+        window.Closed -= DesktopClosed;
+        window.Review -= ShowDesktopRequest;
+        activeDesktop = null;
+        UpdateRows();
+        RefreshControls();
+        if (DailyTab.IsChecked != true)
+        {
+            Report(window.Result);
+            State.Foreground = window.Verified ? Green : Amber;
+        }
+        if (window.Interrupted)
+        {
+            ScreenNote.Text = window.Result;
+            ScreenNote.Foreground = Amber;
+        }
+    }
+
+    private void ReturnToDesktop(object sender, RoutedEventArgs e)
+    {
+        if (activeDesktop is not { } window) return;
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    private void OnBack(object sender, RoutedEventArgs e)
+    {
+        if (!busy && activeDesktop == null && DailyTab.IsChecked != true) Reset();
+    }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (busy)
+        if (terminal != null)
         {
             e.Cancel = true;
-            State.Text = "正在等待 VPS 返回结果，请保持连接。";
+            WindowState = WindowState.Minimized;
+            return;
         }
-        else Disconnect();
+        if (activeDesktop != null || busy)
+        {
+            e.Cancel = true;
+            State.Text = activeDesktop != null ? "远程桌面仍在运行。请先点「返回桌面」，保存工作并结束桌面。" :
+                "正在等待 VPS 返回结果，请保持连接。";
+            return;
+        }
+        if (toolStop != null)
+        {
+            e.Cancel = true;
+            closeAfterTools = true;
+            StopToolLink(this, new RoutedEventArgs());
+            return;
+        }
+        Disconnect();
     }
 
-    internal void CheckOffline()
+    internal async Task CheckOffline()
     {
         using var data = JsonDocument.Parse("""
         {"addresses":[],"os":"Ubuntu","arch":"x86_64","memory":4096,"free":16384,"lang":"en_US.UTF-8",
@@ -489,6 +546,7 @@ public partial class MainWindow : Window
         """);
         AcceptState(desktop.RootElement);
         if (!OpenScreen.IsEnabled || !rows["screen"].Ready) throw new InvalidOperationException();
+        await CheckIndependentNavigation();
         Unconfirmed("测试中断");
         if (OpenScreen.IsEnabled) throw new InvalidOperationException();
         if (QuickSetup.IsEnabled || Register.IsEnabled || Revoke.IsEnabled) throw new InvalidOperationException();
@@ -503,5 +561,79 @@ public partial class MainWindow : Window
         CheckNetworkOffline();
         if (InitialExit.Text != "") throw new InvalidOperationException();
         Reset();
+    }
+
+    private async Task CheckIndependentNavigation()
+    {
+        // No network I/O. Keep a real session object and verify its lifetime by identity.
+        using var retained = new VpsSession(new Login("192.0.2.10", 22, "fixture", "",
+            Guid.NewGuid().ToString("N")), _ => false);
+        session = retained;
+        using var monitor = new CancellationTokenSource();
+        watching = monitor;
+        DayHost.Text = "192.0.2.11";
+        DayUser.Text = "other";
+        DailyTab.IsChecked = true;
+        if (session != retained || watching != monitor || !HasProbe || Back.Visibility != Visibility.Collapsed ||
+            DayHost.Text != "192.0.2.11" || DayUser.Text != "other") throw new InvalidOperationException();
+        using var lease = new CancellationTokenSource();
+        toolStop = lease;
+        ToggleTools(true);
+        var viewer = activeDesktop = new DesktopWindow(null,"fixture",testing:true);
+        ConfigTab.IsChecked = true;
+        if (Back.IsEnabled || ConfigurePage.IsEnabled || !Rail.IsEnabled ||
+            DesktopReturn.Visibility != Visibility.Visible) throw new InvalidOperationException();
+        var pending = RequestText(lease, null, lease.Token);
+        if (ReviewPending.Visibility != Visibility.Visible || pending.IsCompleted)
+            throw new InvalidOperationException();
+        NetworkTab.IsChecked = true;
+        ReviewRequested(this, new RoutedEventArgs());
+        if (ConfigTab.IsChecked != true || DayEndpoint.IsEnabled || !HasPendingRequest ||
+            session != retained || activeDesktop != viewer || toolStop != lease || !DenyText.IsEnabled)
+            throw new InvalidOperationException();
+        DenyExcerpt(this, new RoutedEventArgs());
+        if (await pending != null || HasPendingRequest || AllowText.IsEnabled)
+            throw new InvalidOperationException();
+        using var expired = new CancellationTokenSource();
+        var second = RequestText(lease, null, expired.Token);
+        ConfigTab.IsChecked = true;
+        expired.Cancel();
+        if (await second != null || ReviewPending.Visibility != Visibility.Collapsed || HasPendingRequest)
+            throw new InvalidOperationException();
+        string editRoot = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "jc-edit-" + Guid.NewGuid().ToString("N"))).FullName;
+        string editLog = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "jc-edit-log-" + Guid.NewGuid().ToString("N"))).FullName;
+        var oldWorkspace = workspace;
+        var oldAudit = editAuditDirectory;
+        try
+        {
+            workspace = LocalExcerpt.Root(editRoot);
+            editAuditDirectory = editLog;
+            string sample = Path.Combine(editRoot, "sample.cs");
+            File.WriteAllText(sample, "class A {}\n");
+            var read = await RequestText(lease, new ReadRequest("sample.cs", 1, 1), lease.Token);
+            if (read != "class A {}" || HasPendingRequest) throw new InvalidOperationException();
+            var editAnswer = await RequestEdit(lease, new EditRequest("sample.cs", "A", "B", false), lease.Token);
+            if (editAnswer == null || !editAnswer.Applied || HasPendingRequest || AllowText.IsEnabled ||
+                File.ReadAllText(sample) != "class B {}\n")
+                throw new InvalidOperationException();
+            var commandAnswer = await RequestCommand(lease, new CommandRequest("Get-Content -Raw -Encoding UTF8 sample.cs", 30), lease.Token);
+            if (commandAnswer == null || !commandAnswer.Ok || !commandAnswer.Message.Contains("class B") ||
+                !File.Exists(Path.Combine(editLog, "operations.jsonl")))
+                throw new InvalidOperationException();
+        }
+        finally
+        {
+            workspace = oldWorkspace;
+            editAuditDirectory = oldAudit;
+            try { Directory.Delete(editRoot, true); Directory.Delete(editLog, true); } catch { }
+        }
+        activeDesktop = null;
+        toolStop = null;
+        ToggleTools(false);
+        if (session != retained || watching != monitor || monitor.IsCancellationRequested ||
+            !Back.IsEnabled || !ConfigurePage.IsEnabled || !OpenScreen.IsEnabled)
+            throw new InvalidOperationException();
+        watching = null;
+        session = null;
     }
 }

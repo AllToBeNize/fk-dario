@@ -20,6 +20,10 @@ const channel = {
 bridge.addEventListener("message", event => {
     try {
         if (typeof event.data === "object") {
+            if (typeof event.data?.shortcut === "string") {
+                insertShortcut(event.data.shortcut);
+                return;
+            }
             handleClipboard(event.data);
             return;
         }
@@ -39,6 +43,17 @@ bridge.addEventListener("message", event => {
 });
 
 const client = new RFB(document.getElementById("desktop"), channel, {shared: false});
+// Local buttons can only type fixed CLI selectors or a validated launch line.
+// Never synthesize Return, send user labels, or access the system clipboard here.
+function insertShortcut(value) {
+    const launch = /^(?:~\u002f\.local\/bin\/)?claude --(?:resume|session-id) [a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?: --model (?:sonnet|opus|haiku))?(?: --effort (?:low|medium|high|xhigh|max))? --permission-mode (?:default|plan|bypassPermissions) --tools "" --strict-mcp-config$/;
+    const bound = /^JUSTCODE_SESSION=[0-9a-f]{20} (.+) --mcp-config \/etc\/justcode\/jct_[0-9a-f]{24}\.json$/.exec(value);
+    if (!document.hasFocus() || /[\r\n]/.test(value) ||
+        (!["/resume", "/model", "/effort"].includes(value) && !launch.test(bound ? bound[1] : value))) return;
+    cancelTransfers();
+    client.focus();
+    for (const ch of value) client.sendKey(ch.charCodeAt(0), null);
+}
 client.scaleViewport = true;
 client.resizeSession = false;
 client.qualityLevel = 7;

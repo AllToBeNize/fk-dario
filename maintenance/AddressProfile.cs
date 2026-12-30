@@ -100,8 +100,11 @@ public partial class MainWindow
                 storedLogin && RememberPassword.IsChecked == true ? Admin.Text.Trim() : null, Geo.IsChecked == true);
             profile.Save(AddressProfile.Location);
             if (profile != AddressProfile.Load(AddressProfile.Location)) throw new InvalidDataException();
-            DayHost.Text = host;
-            DayPort.Text = port.ToString();
+            if (toolStop == null && workspace == null && DayHost.Text.Length == 0)
+            {
+                DayHost.Text = host;
+                DayPort.Text = port.ToString();
+            }
             ShowSaved();
         }
         catch (Exception ex)
@@ -119,8 +122,12 @@ public partial class MainWindow
             AddressProfile.Forget(AddressProfile.Location);
             ForgetAddress.Visibility = Visibility.Collapsed;
             Host.Clear();
-            Port.Text = DayPort.Text = "22";
-            DayHost.Clear();
+            Port.Text = "22";
+            if (toolStop == null && workspace == null)
+            {
+                DayPort.Text = "22";
+                DayHost.Clear();
+            }
             InitialExit.Clear();
             AddressEdited();
             AddressNote.Text = "已忘记地址。独立保存的密码、指纹和密钥仍保留。";

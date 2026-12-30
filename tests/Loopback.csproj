@@ -9,6 +9,13 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App"/>
     <Compile Include="../maintenance/AdminPasswords.cs" Link="AdminPasswords.cs"/>
     <Compile Include="../maintenance/Workstation.cs" Link="Workstation.cs"/>
+    <Compile Include="../maintenance/TerminalLink.cs" Link="TerminalLink.cs"/>
+    <Compile Include="../maintenance/ToolLink.cs" Link="ToolLink.cs"/>
+    <Compile Include="../maintenance/ToolProtocol.cs" Link="ToolProtocol.cs"/>
+    <Compile Include="../maintenance/LocalExcerpt.cs" Link="LocalExcerpt.cs"/>
+    <Compile Include="../maintenance/LocalEdit.cs" Link="LocalEdit.cs"/>
+    <Compile Include="../maintenance/LocalCommand.cs" Link="LocalCommand.cs"/>
+    <Compile Include="../maintenance/LocalSearch.cs" Link="LocalSearch.cs"/>
     <EmbeddedResource Include="../maintenance/foundation.py" LogicalName="foundation.py"/>
     <EmbeddedResource Include="../maintenance/desktop.py" LogicalName="desktop.py"/>
     <Compile Remove="LayoutCheck.cs" />

@@ -6,9 +6,15 @@
 
 JustCode 不对外提供模型中转服务。实现功能前先按 [AGENTS.md](AGENTS.md) 核对最新 Claude 使用规则，并记录结论。
 
+## 0.6.22 会话与本地工具
+
+使用 `JustCode.exe --tools` 进入日常会话，不自动登录管理账户。设置页（齿轮）集中管理 SSH 连接、本机项目、终端公钥和工具回连；会话页只保留会话列表与「新建会话 / 继续所选会话」。点击「新建会话」会自动连接工具通道并在主窗口右侧的会话区域嵌入 Claude 终端，不再打开第二个窗口；模型、推理强度和权限模式等放在可展开的会话设置中，新会话默认使用「全部允许」。终端下方提供消息输入区和发送按钮：默认焦点在输入区，Enter 发送、Shift+Enter 换行，内容经当前 SSH 会话发送到远端终端；点击上方终端后键盘输入直接进入终端。工具请求真正并发执行，Claude 可以同时读取多个文件、检索项目或运行多个命令，回复由写锁依次写回，不再因并发请求断开 MCP 通道；需要选择本机文件或写入工作机文件时仍会串行处理。会话运行期间关闭主窗口只会最小化并保持会话，点终端顶部「结束会话」才会结束远程会话。步骤与边界见[终端入口部署](docs/terminal-entry.md)。新版 XFCE 桌面顶栏的「会话」可填入限定的启动参数、恢复和模型选择命令，回车由本人确认。
+
+工具回连为独立的工作机工具原型，需预置服务端授权，不能使用诊断身份或管理密码。支持文本读取（按行，单次最多 2000 行和 64 KiB）、单文件替换（可选 `replace_all`）、新建、`glob`/`grep` 只读检索和本地 PowerShell 命令。本地工具是否允许调用由 Claude Code 自己的权限系统决定，JustCode 不再追加二次确认；命令在工作机以当前 Windows 用户权限运行。会话权限模式提供「手动确认」「计划模式」「全部允许」；三种模式共用同一套启动参数，只在 `--permission-mode` 上不同，都不传 `--restricted`，并且仍保留 `--tools "" --strict-mcp-config`（已连工具时加 `--mcp-config`）。服务器端没有内置文件或命令工具，只有反向 MCP 本地工具；VPS 仍保持只读，不向 Claude 开放服务器上的 Bash、文件读取或写入。由于已取消 `--restricted`，服务器 CLI 账户的用户设置、hooks 与 plugins 可能加载，使用前必须确认该账户没有自定义可执行配置。参见[功能边界、验证与交接](docs/tool-link.md)。
+
 ## 先测试 VPS 初始化
 
-Windows x64 运行 `dist/JustCode.exe`。0.6.8 有独立的 SSH 管理连接和工作机只读连接。**能安装并核对 Claude Code 版本，尚不能通过 JustCode 启动 Claude 会话或访问项目。** 详细要求见 [VPS 初始化说明](docs/vps-setup.md)。
+Windows x64 运行发布目录下的 `JustCode.exe`。独立 SSH 管理连接负责维护；工作机诊断连接仅核对版本。详细要求见 [VPS 初始化说明](docs/vps-setup.md)。
 
 1. 在齿轮页填入自有 Ubuntu Server 22.04 或 24.04 LTS 的 SSH 入口地址和端口。入口与出网地址不同时，还可填预期公网出口。点「保存地址」只在当前 Windows 用户下加密记住这些值。点「测试 SSH」，在服务商独立控制台核对指纹。管理员凭据只在本机填写。在私人电脑上可选「记住密码」，SSH 登录成功后加密保存地址和密码，下次正常启动时自动连接一次。
 2. 点「连接并检测」，自动测速并选择 SSH 直连或系统代理。核对服务器、实测出口、实际时区和语言。登录前的 SSH 握手耗时单独显示。主窗口与远程桌面顶栏约每 3 秒更新实时延迟、服务器 CPU、内存和根分区磁盘使用率。需要时去扳手页检测出口和 Claude 站点 TLS。切换页面不会自动写入。
@@ -17,7 +23,7 @@ Windows x64 运行 `dist/JustCode.exe`。0.6.8 有独立的 SSH 管理连接和�
 
 ### 通过 SSH 打开远程桌面
 
-管理员登录后，在「VPS 配置」页面找到「XFCE 远程桌面」。先安装 XFCE 与独立普通账户，再点「安装组件」和「打开桌面」。两端都无需开放 VNC、RDP 或浏览器端口，查看器使用本机 WebView2。关闭会结束临时桌面，请先保存工作。桌面属于独立维护操作，不能从日常身份进入。详情见[远程桌面](docs/vps-setup.md#通过-ssh-打开远程桌面)。
+管理员登录后，在「VPS 配置」页面找到「XFCE 远程桌面」。先安装 XFCE 与独立普通账户，再点「安装组件」和「打开桌面」。两端都无需开放 VNC、RDP 或浏览器端口，查看器使用本机 WebView2。0.6.9 桌面已连接时，点 × 或「收起」会最小化并保持连接。「结束桌面」会关闭临时桌面，请先保存工作。断网或退出进程仍可能中止会话。桌面属于独立维护操作，不能从日常身份进入。详情见[远程桌面](docs/vps-setup.md#通过-ssh-打开远程桌面)。
 
 桌面顶部的「剪贴板」默认双向传输纯文本。可选「本机 → VPS」或「关闭」，客户端会记住选择。只有在远程桌面中按复制、剪切或粘贴快捷键时才共享，单次最多 128 KiB。
 
@@ -50,6 +56,7 @@ Windows x64 运行 `dist/JustCode.exe`。0.6.8 有独立的 SSH 管理连接和�
 | 文档 | 内容 |
 | --- | --- |
 | [产品需求](docs/requirements.md) | 使用流程、优先级、失败处理和命令草案 |
+| [终端入口部署](docs/terminal-entry.md) | 先仅对话连上官方 Claude Code：独立维护安装、终端公钥、验证与撤销 |
 | [安装与受限通道](docs/secure-setup.md) | 一键配置、设备授权范围、验证与撤销 |
 | [UI 设计与验收规范](docs/ui-design.md) | 图标导航、单页设置、操作反馈、错误恢复与可用性检查 |
 | [网关与权限](docs/gateway.md) | 用户隔离、管理边界、入口和出口、消息检查与模型接入 |
@@ -64,9 +71,17 @@ Windows x64 运行 `dist/JustCode.exe`。0.6.8 有独立的 SSH 管理连接和�
 - **身份**默认一位账号持有人，每台工作机独立注册。项目、会话、工具连接和审批都绑定具体工作机。多人权限是独立扩展。
 - **数据**项目不整仓上传，必要的代码片段和工具输出仍可能进入模型上下文与会话记录。启用扩展模式前应向成员说明管理员的查看范围。
 
-目前可以独立测试 VPS 初始化。日常客户端和管理中心仍为离线原型。网关下一步先用两台模拟工作机和模拟工具验证隔离，再接入真实会话。未确认认证方式、费用及权限边界前不进行真实调用。
+VPS 初始化、受限终端入口和工具回环已在自有 VPS 部署，并且已经验证到真实 SSH 回连与官方 Claude Code 终端画面。真实 Claude 模型请求、账号权限行为和实际使用仍由账号持有人本人操作核对；JustCode 不代登录、不自动发送模型请求。管理中心仍为离线原型。网关下一步先用两台模拟工作机和模拟工具验证隔离，再扩展多人授权。未确认认证方式、费用及权限边界前不进行真实调用。
 
 ## 实现前检查记录
+
+2026-12-31 · 本机工具真并发与原生检索 · 同一账号持有人在自己的工作机上通过 JustCode 反向工具通道使用服务器上的官方 Claude Code。沿用并复核同日官方依据：[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[CLI 参考](https://code.claude.com/docs/en/cli-reference)、[MCP](https://code.claude.com/docs/en/mcp)、[权限模式](https://code.claude.com/docs/en/permission-modes)与[数据使用](https://code.claude.com/docs/en/data-usage)。结论与限制：工作机 MCP 请求最多 32 个在途并发执行，回复由写锁依次写回，不再限制生命周期内的调用总数；request_text 文件选择界面和本地文件写入分别串行，操作记录加锁。新增只读 glob、grep 和 edit_text 的 replace_all；按行读取上限提高到 2000 行、64 KiB，编辑和新建文本上限提高到 64 KiB。搜索只返回项目白名单源码/文档的路径或匹配行，跳过隐藏、链接和构建目录，疑似敏感匹配行以占位符返回。服务器仍传 `--tools "" --strict-mcp-config`，不开放 VPS 内置文件或命令工具；本地命令仍以当前 Windows 用户权限运行并可联网，读取内容、检索结果和命令输出会进入官方会话上下文。未新增模型服务、登录代管、凭据、转售或请求中转。验证方法：ToolChecks 以 300 个并发请求、32 并发屏障和在途重复 ID 验证并发与长会话，覆盖 glob/grep 边界、replace_all、64 KiB 按行读取、本地编辑和命令；SSH 回环的 pipeline 场景用双请求屏障确认真正并行；Node、Python 与客户端自检回归；未自动发送真实 Claude 模型请求。
+
+2026-12-31 · 统一会话启动参数 · 同一账号持有人在自己的工作机上，通过 JustCode 反向工具通道使用服务器上的官方 Claude Code。手动确认、计划模式、全部允许三种模式共用一套启动参数，只按模式传 `--permission-mode default|plan|bypassPermissions`；全部模式都不传 `--restricted`，均传 `--tools "" --strict-mcp-config`，并在已连接工具时传 `--mcp-config`。服务器内置文件与命令工具禁用，MCP 只保留预置的 JustCode。已复核[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[权限模式](https://code.claude.com/docs/en/permission-modes)、[CLI 参考](https://code.claude.com/docs/en/cli-reference)、[MCP](https://code.claude.com/docs/en/mcp)与[数据使用](https://code.claude.com/docs/en/data-usage)。结论与限制：不再传 `--restricted`，可能加载服务器 CLI 账户的用户、项目、本地设置与 hooks/plugins，账户必须保持干净，否则可能执行服务器侧代码；不是操作系统沙箱，本地命令仍以 Windows 用户权限执行并可联网。验证方法：WSL 终端参数测试（default/plan/bypass 均无 restricted；bypass 含 bypassPermissions；含 tools 空列表与 strict-mcp；mcp-config 指向预置文件）、查看器白名单、会话模式映射和本机自检；真实 Claude Code 的权限行为仍需实际核对。
+
+2026-12-31 · 工作机本地工具（权限跟随 Claude） · 同一账号持有人通过 JustCode 反向工具通道，让服务器上的官方 Claude Code 在工作机项目目录执行读取、编辑、新建和 PowerShell 命令。已复核[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[CLI 参考](https://code.claude.com/docs/en/cli-reference)、[MCP](https://code.claude.com/docs/en/mcp)与[数据使用](https://code.claude.com/docs/en/data-usage)。结论与限制：本地工具只在 Claude Code 自己的权限提示或权限模式允许后到达，JustCode 不再追加二次确认或独立的全权限开关；服务器端继续以受限 CLI 启动，不向模型提供服务器文件或命令工具。本地读写和命令以当前 Windows 用户权限执行，命令输出会进入官方会话上下文，不再承诺只读、逐次确认或防数据泄漏；不代登录、不调用 API、不发送凭据。不能保证本地命令不会主动联网访问其他机器；需要严格隔离时另用独立 Windows 账户、虚拟机或网络策略。验证方法：本地命令测试覆盖工作目录、中文输出、超时和操作记录；本地编辑测试覆盖版本、路径、链接、BOM/CRLF 和编码；SSH 回环覆盖工具清单、只读标注与请求路由；客户端自检覆盖本地工具直接执行。
+
+2026-12-31 · 工作机单文件编辑 · 同一账号持有人在自己的工作机上，经 JustCode 反向工具通道，由服务器上的官方 Claude Code 请求修改选定项目文本文件或新建一个文本文件。已复核[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录说明](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[CLI 参考](https://code.claude.com/docs/en/cli-reference)、[MCP](https://code.claude.com/docs/en/mcp)与[数据使用](https://code.claude.com/docs/en/data-usage)。服务器只发送路径、要替换的原文片段和新文本；工作机直接准备并写入，写入前校验版本。是否调用该工具由 Claude Code 权限控制，JustCode 不再显示本地二次确认。路径越界、链接、敏感文件名、重复匹配、混合换行和写入前文件变化都不会写入；不发送额外文件正文。改写后的项目文件可能按本人官方会话设置进入模型上下文和历史。操作记录只保存时间、项目标识、相对路径、结果与哈希，不保存正文或凭据。离线测试覆盖修改、新建、版本变化、路径与链接、BOM/CRLF 和操作记录。
 
 2026-12-30 · 单项安装与服务端状态复查 · 本人通过独立维护入口配置自有 VPS。已复核[个人条款](https://www.anthropic.com/legal/consumer-terms)、[使用政策](https://www.anthropic.com/legal/aup)、[Claude Code 合规说明](https://code.claude.com/docs/en/legal-and-compliance)、[登录规则](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account)、[支持地区](https://www.anthropic.com/legal/supported-regions)、[安装说明](https://code.claude.com/docs/en/setup)、[网络说明](https://code.claude.com/docs/en/network-config)与[数据使用](https://code.claude.com/docs/en/data-usage)。每次操作限一项和所需的系统依赖。检查已安装包及工作账户配置是否匹配，只回传状态和版本。官方 Claude Code 安装前单独确认使用地区，不代登录、不读取认证信息或会话、不发模型请求、不新增外部接收方。用离线测试核对单项边界、账号变更、已安装复查、失败重查及 SSH 会话复用。
 

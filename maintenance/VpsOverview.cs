@@ -90,49 +90,88 @@ public partial class MainWindow
             (Flag(data, "reboot") ? "  ·  待重启" : $"  ·  {observedAt} 连接");
     }
 
-    private bool choosing;
+    private bool HasProbe => detected.ValueKind == JsonValueKind.Object;
+
+    // Keep navigation and the two authenticated connections independent.
+    private void RefreshControls()
+    {
+        bool daily = DailyTab.IsChecked == true;
+        bool desktop = activeDesktop != null;
+        bool tools = toolStop != null;
+        bool managing = !busy && !desktop;
+        Rail.IsEnabled = !busy;
+        FooterBar.Visibility = daily && !HasPendingRequest ? Visibility.Collapsed : Visibility.Visible;
+        DailyPage.IsEnabled = !busy;
+        DailySettings.IsEnabled = !busy;
+        DayEndpoint.IsEnabled = !tools && terminal == null;
+        PrepareTools.IsEnabled = PrepareCli.IsEnabled = ResumeCli.IsEnabled = SessionDesk.IsEnabled = terminal == null;
+        OpenCli.Content = terminal == null ? "打开 Claude 终端" : "返回终端";
+        terminal?.SetReview(!busy && HasPendingRequest);
+        ConnectPage.IsEnabled = ConfigurePage.IsEnabled = managing;
+        Back.Visibility = !daily && HasProbe ? Visibility.Visible : Visibility.Collapsed;
+        Back.IsEnabled = managing;
+        Primary.IsEnabled = daily ? !busy && !tools : managing;
+        Primary.IsDefault = !daily && !HasProbe && managing;
+        Primary.Visibility = daily || desktop || (HasProbe && NetworkTab.IsChecked == true)
+            ? Visibility.Collapsed : Visibility.Visible;
+        DesktopReturn.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
+        ReviewPending.Visibility = HasPendingRequest ? Visibility.Visible : Visibility.Collapsed;
+        ReviewPending.IsEnabled = !busy;
+        activeDesktop?.SetReview(!busy && HasPendingRequest);
+    }
+
+    private void ReviewRequested(object sender, RoutedEventArgs e)
+    {
+        if (busy || !HasPendingRequest) return;
+        ConfigTab.IsChecked = true;
+        _ = Dispatcher.BeginInvoke(() => { DenyText.Focus(); ApprovalPane.BringIntoView(); });
+    }
+
+    private string DailyHint() => HasPendingRequest ? "有文件请求待审批。请先查看。" :
+        terminal != null ? "会话窗口已打开。" :
+        workspace == null ? "请先在设置中选择本机项目并完成连接配置。" :
+        "点击「新建会话」开始。";
+
     private void ChangeTab(object sender, RoutedEventArgs e)
     {
-        if (!IsInitialized || choosing) return;
+        if (!IsInitialized) return;
         bool daily = DailyTab.IsChecked == true;
         bool network = NetworkTab.IsChecked == true;
         if (daily)
         {
-            if (session != null)
-            {
-                if (MessageBox.Show(this, "进入工作机页面将断开管理连接。继续吗？",
-                    "断开管理连接", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
-                {
-                    choosing = true;
-                    (NetworkPane.Visibility == Visibility.Visible ? NetworkTab : ConfigTab).IsChecked = true;
-                    choosing = false;
-                    return;
-                }
-                DayHost.Text = Host.Text.Trim();
-                DayPort.Text = Port.Text.Trim();
-                DayUser.Text = User.Text.Trim();
-                Reset();
-            }
             Secret.Clear();
             KeyPath.Clear();
-            Stage("工作机  ·  只读", Muted);
+            if (!HasProbe) Stage("工作机  ·  只读", Muted);
         }
-        bool connected = session != null || detected.ValueKind == JsonValueKind.Object;
+        bool connected = HasProbe;
+        if (connected && session != null)
+        {
+            if (!session.Connected) Stage("管理已断开", Red);
+            else if (needsCheck) Stage("管理待复查", Amber);
+            else Stage(daily ? "管理已连接" : "已检测", Green);
+        }
         if (!daily && !connected) Waiting();
         DailyPage.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
+        DailySettings.Visibility = ConfigTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SessionDesk.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
+        bool terminalVisible = daily && terminal != null;
+        TerminalHost.Visibility = terminalVisible ? Visibility.Visible : Visibility.Collapsed;
+        Body.Visibility = terminalVisible ? Visibility.Collapsed : Visibility.Visible;
+        if (terminalVisible) Dispatcher.BeginInvoke(new Action(() => terminal?.FocusComposer()));
         ConnectPage.Visibility = !daily && !connected ? Visibility.Visible : Visibility.Collapsed;
         ConfigurePage.Visibility = !daily && connected ? Visibility.Visible : Visibility.Collapsed;
         NetworkPane.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
         PlanTab.Visibility = network ? Visibility.Collapsed : Visibility.Visible;
-        PageTitle.Text = daily ? "日常会话" : network ? "服务器维护" : "VPS 配置";
+        PageTitle.Text = daily ? "日常会话" : network ? "服务器维护" : "设置";
         Primary.Content = daily ? "验证工作机通道" : !connected ? "连接并检测" : "重新检测";
-        Primary.Visibility = connected && network ? Visibility.Collapsed : Visibility.Visible;
-        Primary.IsDefault = !connected;
+        RefreshControls();
         State.Foreground = Muted;
-        State.Text = daily ? "此页只使用本机专用密钥，不需要管理员凭据。" :
+        State.Text = daily ? DailyHint() :
+            activeDesktop != null ? "桌面窗口仍在运行。可切到日常会话审批，结束桌面后可继续维护。" :
             !connected ? "先检测服务器，确认配置后才会安装。" : needsCheck ? "上次操作未确认，请先重新检测。" :
             network ? "网络检测不会安装软件。更改工作账户出口需单独确认。" :
             permitted ? "可一键配置基础环境，或逐项操作。" : "当前为只读连接，配置需要 root 或免密 sudo。";
         Body.ScrollToTop();
+        if (ConfigTab.IsChecked == true && HasPendingRequest) _ = Dispatcher.BeginInvoke(() => ApprovalPane.BringIntoView());
     }
 }
