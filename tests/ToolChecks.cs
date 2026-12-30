@@ -84,6 +84,11 @@ internal static class ToolChecks
             {
                 if (!ready || binding == null || grepRequest.Pattern != "needle") throw new Exception("unexpected grep request");
                 return Task.FromResult<SearchAnswer?>(new SearchAnswer(true, "fixture.cs:1: needle"));
+            },
+            (imageRequest, _) =>
+            {
+                if (!ready || binding == null || imageRequest.Id != "img-0123456789abcdef") throw new Exception("unexpected image request");
+                return Task.FromResult<ImageAnswer?>(new ImageAnswer(true, "", "image/png", new byte[700_000]));
             });
         try { await link.Run(deadline.Token); throw new Exception("unexpected return"); }
         catch (OperationCanceledException) when (scenario == "cancel" && calls == 3) { }
@@ -179,6 +184,7 @@ internal static class ToolChecks
         await CommandChecks(temp);
         await ConcurrentChecks(temp);
         SearchChecks(temp);
+        await ImageChecks();
         Console.WriteLine("Device/project, lease replay, range, local boundaries, secrets, tool routing, local edit and command execution passed.");
     }
 
@@ -209,6 +215,74 @@ internal static class ToolChecks
         if (replies.Any(reply => reply == null || reply.Contains("\"error\"") ||
                 reply.Contains("\"isError\":true") || !reply.Contains("\"fixture\"")) || active != 0)
             throw new Exception("true concurrency or long-session call handling");
+    }
+
+    private static async Task ImageChecks()
+    {
+        static byte[] Png(int width, int height, bool noise)
+        {
+            var pixels = new byte[width * height * 4];
+            if (noise) new Random(7).NextBytes(pixels);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(
+                width, height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, width * 4)));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            return output.ToArray();
+        }
+        static (int Width, int Height) Measure(byte[] data)
+        {
+            using var stream = new MemoryStream(data);
+            var frame = System.Windows.Media.Imaging.BitmapFrame.Create(stream);
+            return (frame.PixelWidth, frame.PixelHeight);
+        }
+        var small = SessionImages.Normalize(Png(20, 10, false));
+        if (small.MimeType != "image/png" || Measure(small.Data) != (20, 10)) throw new Exception("small image");
+        var large = SessionImages.Normalize(Png(3000, 1500, true));
+        if (large.MimeType != "image/jpeg" || large.Data.Length > SessionImages.MaxEncodedBytes ||
+            Measure(large.Data) != (1568, 784)) throw new Exception("large image");
+        MustBlock(() => SessionImages.Normalize([]));
+        MustBlock(() => SessionImages.Normalize("not an image"u8.ToArray()));
+        MustBlock(() => SessionImages.Normalize(Png(20, 10, false)[..30]));
+
+        var images = new SessionImages();
+        if (images.Compose("hi") != "hi") throw new Exception("plain message changed");
+        images.Add(small);
+        images.Add(small);
+        string removed = images.Pending[0].Key, id = images.Pending[1].Key;
+        images.Remove(removed);
+        string message = images.Compose("hi");
+        if (!new ImageRequest(id).Valid || !message.StartsWith("hi\n") || !message.Contains(id) || message.Contains(removed))
+            throw new Exception("image message");
+        if (images.Find(new ImageRequest(id)).Ok) throw new Exception("unsent image readable");
+        images.MarkSent();
+        if (!images.Find(new ImageRequest(id)).Ok || images.Find(new ImageRequest(removed)).Ok ||
+            new SessionImages().Find(new ImageRequest(id)).Ok) throw new Exception("image scope");
+        for (int i = 0; i < SessionImages.MaxPending; i++) images.Add(small);
+        MustBlock(() => images.Add(small));
+
+        var protocol = new ToolProtocol((_, _) => Task.FromResult<string?>(null),
+            (_, _) => Task.FromResult<EditAnswer?>(null), (_, _) => Task.FromResult<CommandAnswer?>(null), () => {},
+            image: (request, _) => Task.FromResult<ImageAnswer?>(images.Find(request)));
+        await protocol.Handle("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}""", CancellationToken.None);
+        await protocol.Handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}""", CancellationToken.None);
+        async Task<JsonElement> View(object arguments)
+        {
+            var reply = await protocol.Handle(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 2, method = "tools/call",
+                @params = new { name = "view_image", arguments } }), CancellationToken.None);
+            return JsonSerializer.Deserialize<JsonElement>(reply!);
+        }
+        var viewed = (await View(new { id })).GetProperty("result");
+        var content = viewed.GetProperty("content")[0];
+        if (viewed.GetProperty("isError").GetBoolean() || content.GetProperty("type").GetString() != "image" ||
+            content.GetProperty("mimeType").GetString() != "image/png" ||
+            !content.GetProperty("data").GetBytesFromBase64().SequenceEqual(small.Data)) throw new Exception("image content");
+        if (!(await View(new { id = removed })).GetProperty("result").GetProperty("isError").GetBoolean())
+            throw new Exception("removed image readable");
+        foreach (var bad in new object[] { new { id = "../a.png" }, new { id = "C:\\a.png" }, new { id, path = "a.png" }, new { } })
+            if (!(await View(bad)).TryGetProperty("error", out _)) throw new Exception("unsafe image request accepted");
+        images.Clear();
+        if (images.Find(new ImageRequest(id)).Ok || images.Pending.Count != 0) throw new Exception("image retained after session");
     }
 
     private static void SearchChecks(string temp)

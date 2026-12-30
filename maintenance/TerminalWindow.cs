@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -190,6 +191,19 @@ internal sealed class TerminalPane : UserControl
         Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(8, 0, 0, 0), MinWidth = 64,
         VerticalAlignment = VerticalAlignment.Bottom
     };
+    private readonly Button attach = new()
+    {
+        Content = "图片", IsEnabled = false, Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(8, 0, 0, 0),
+        VerticalAlignment = VerticalAlignment.Bottom
+    };
+    private readonly WrapPanel thumbs = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(4, 4, 4, 0) };
+    private readonly TextBlock note = new()
+    {
+        Foreground = new SolidColorBrush(Color.FromRgb(255, 205, 130)), TextWrapping = TextWrapping.Wrap,
+        FontSize = 13, Margin = new Thickness(8, 4, 8, 2), Visibility = Visibility.Collapsed
+    };
+    private readonly SessionImages images = new();
+    private bool toolsReady, adding;
     private readonly CancellationTokenSource stop = new();
     private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -204,6 +218,9 @@ internal sealed class TerminalPane : UserControl
 
     internal void LinkState(ToolAttachment? value)
     {
+        // Session is cleared once the CLI has initialized its MCP connection.
+        toolsReady = value is { Session: null };
+        UpdateComposer();
         if (!accepting || finished) return;
         status.Text = "Claude Code" + (value == null ? "  ·  工具已断开" : value.Session == null ? "  ·  工具已连接" : "  ·  等待工具接入");
     }
@@ -225,13 +242,166 @@ internal sealed class TerminalPane : UserControl
     {
         bool ready = accepting && !closing && !finished;
         input.IsEnabled = ready;
-        send.IsEnabled = ready && input.Text.Length > 0;
+        send.IsEnabled = ready && !adding && (input.Text.Length > 0 || images.Pending.Count > 0);
+        attach.IsEnabled = ready && toolsReady && !adding;
+        attach.ToolTip = toolsReady ? "选择图片，或在输入框按 Ctrl+V 粘贴截图" : ImagesUnavailable;
+        System.Windows.Automation.AutomationProperties.SetHelpText(attach, (string)attach.ToolTip);
     }
+
+    private const string ImagesUnavailable = "工具通道未就绪，暂时不能附加图片。";
+
+    internal ImageAnswer ReadImage(ImageRequest request) => closing || finished
+        ? new ImageAnswer(false, "Unavailable") : images.Find(request);
+
+    private void ShowNote(string text)
+    {
+        note.Text = text;
+        note.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void RefreshThumbs()
+    {
+        thumbs.Children.Clear();
+        int number = 0;
+        foreach (var (id, image) in images.Pending)
+        {
+            number++;
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelHeight = 128;
+            bitmap.StreamSource = new MemoryStream(image.Data, false);
+            bitmap.EndInit();
+            var picture = new Image { Source = bitmap, Height = 64, MaxWidth = 140, Stretch = Stretch.Uniform };
+            System.Windows.Automation.AutomationProperties.SetName(picture, $"待发送图片 {number}");
+            var remove = new Button { Content = "移除", MinHeight = 24, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 4, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(remove, $"移除图片 {number}");
+            remove.Click += (_, _) =>
+            {
+                images.Remove(id);
+                ShowNote("");
+                RefreshThumbs();
+                input.Focus();
+            };
+            var item = new StackPanel { Margin = new Thickness(4) };
+            item.Children.Add(picture);
+            item.Children.Add(remove);
+            thumbs.Children.Add(item);
+        }
+        thumbs.Visibility = number == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateComposer();
+    }
+
+    private async Task AddImages(IReadOnlyList<Func<byte[]>> sources)
+    {
+        if (adding || closing || finished) return;
+        if (!toolsReady) { ShowNote(ImagesUnavailable); return; }
+        adding = true;
+        ShowNote("正在处理图片…");
+        UpdateComposer();
+        string problem = "";
+        try
+        {
+            foreach (var source in sources)
+            {
+                var image = await Task.Run(() => SessionImages.Normalize(source()));
+                if (closing || finished) return;
+                images.Add(image);
+            }
+        }
+        catch (SetupException ex) { problem = ex.Message; }
+        catch { problem = "无法读取图片，请检查文件位置和权限。"; }
+        finally
+        {
+            adding = false;
+            ShowNote(problem);
+            RefreshThumbs();
+        }
+    }
+
+    private async void PickImages(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要附加的图片", Multiselect = true, AddToRecent = false, CheckFileExists = true,
+            Filter = "图片|*.png;*.jpg;*.jpeg;*.gif;*.webp"
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+            await AddImages(dialog.FileNames.Select(path => (Func<byte[]>)(() => SessionImages.ReadFile(path))).ToArray());
+        FocusComposer();
+    }
+
+    // Returns null when the clipboard should be pasted as text.
+    private static IReadOnlyList<Func<byte[]>>? ClipboardImages()
+    {
+        if (Clipboard.ContainsText()) return null;
+        if (Clipboard.ContainsFileDropList())
+            return Clipboard.GetFileDropList().Cast<string>()
+                .Select(path => (Func<byte[]>)(() => SessionImages.ReadFile(path))).ToArray();
+        if (!Clipboard.ContainsImage() || Clipboard.GetImage() is not { } bitmap) return null;
+        // Clipboard bitmaps often carry an unused, fully transparent alpha channel.
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0)));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        var data = output.ToArray();
+        return [() => data];
+    }
+
+    private void PasteImages(KeyEventArgs e)
+    {
+        try
+        {
+            if (ClipboardImages() is not { } sources) return;
+            e.Handled = true;
+            _ = AddImages(sources);
+        }
+        catch
+        {
+            e.Handled = true;
+            ShowNote("无法读取剪贴板，请重试。");
+        }
+    }
+
+#if DEBUG
+    // Synthetic composer check for the layout test. No WebView, SSH session or clipboard.
+    internal static void CheckComposer(byte[] sample)
+    {
+        static void Require(bool condition) { if (!condition) throw new InvalidOperationException("image composer"); }
+        var pane = new TerminalPane(null, "", "", true) { accepting = true };
+        pane.UpdateComposer();
+        Require(!pane.attach.IsEnabled && pane.input.IsEnabled);
+        pane.LinkState(new ToolAttachment("scope", "root", "session", "device"));
+        Require(!pane.attach.IsEnabled);
+        pane.LinkState(new ToolAttachment("scope", "root", null, "device"));
+        Require(pane.attach.IsEnabled && !pane.send.IsEnabled);
+        pane.images.Add(SessionImages.Normalize(sample));
+        pane.RefreshThumbs();
+        pane.Measure(new Size(500, 400));
+        pane.Arrange(new Rect(0, 0, 500, 400));
+        pane.UpdateLayout();
+        Require(pane.send.IsEnabled && pane.thumbs.Children.Count == 1 && pane.thumbs.ActualHeight >= 64 &&
+            pane.attach.ActualWidth > 0 && pane.input.ActualWidth > 200);
+        pane.LinkState(null);
+        Require(!pane.attach.IsEnabled);
+        pane.SendComposer();
+        Require(pane.note.Visibility == Visibility.Visible && pane.images.Pending.Count == 1);
+        var remove = ((StackPanel)pane.thumbs.Children[0]).Children.OfType<Button>().Single();
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(pane.images.Pending.Count == 0 && !pane.send.IsEnabled && pane.thumbs.Visibility == Visibility.Collapsed);
+        pane.DisposeView();
+    }
+#endif
 
     private void SendComposer()
     {
-        if (!accepting || closing || finished) return;
-        string text = input.Text;
+        if (!accepting || closing || finished || adding) return;
+        if (images.Pending.Count > 0 && !toolsReady)
+        {
+            ShowNote("工具通道已断开，Claude 无法读取图片。移除图片后可只发送文字。");
+            return;
+        }
+        string text = images.Compose(input.Text);
         if (text.Length == 0) return;
         if (Encoding.UTF8.GetByteCount(text) > 28000)
         {
@@ -243,8 +413,11 @@ internal sealed class TerminalPane : UserControl
             status.Text = "终端尚未就绪，请稍后再试。";
             return;
         }
+        images.MarkSent();
         view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { send = text }));
         input.Clear();
+        ShowNote("");
+        RefreshThumbs();
         input.Focus();
     }
 
@@ -269,6 +442,8 @@ internal sealed class TerminalPane : UserControl
 
     internal void DisposeView()
     {
+        images.Clear();
+        thumbs.Children.Clear();
         try { view.Dispose(); } catch { }
     }
 
@@ -306,23 +481,35 @@ internal sealed class TerminalPane : UserControl
                 e.Handled = true;
                 SendComposer();
             }
+            else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) PasteImages(e);
         };
+        attach.Click += PickImages;
+        System.Windows.Automation.AutomationProperties.SetName(attach, "附加图片");
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(note, System.Windows.Automation.AutomationLiveSetting.Polite);
+        ToolTipService.SetShowOnDisabled(attach, true);
         send.Click += (_, _) => SendComposer();
         var inputGrid = new Grid();
         inputGrid.Children.Add(input);
         inputGrid.Children.Add(placeholder);
+        var inputStack = new StackPanel();
+        inputStack.Children.Add(thumbs);
+        inputStack.Children.Add(note);
+        inputStack.Children.Add(inputGrid);
         var composerBox = new Border
         {
             Background = new SolidColorBrush(Color.FromRgb(31, 34, 40)), BorderBrush = new SolidColorBrush(Color.FromRgb(58, 63, 74)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(4),
-            Child = inputGrid
+            Child = inputStack
         };
         var composer = new Grid { Margin = new Thickness(12, 8, 12, 10) };
         composer.ColumnDefinitions.Add(new ColumnDefinition());
         composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(composerBox, 0);
         composer.Children.Add(composerBox);
-        Grid.SetColumn(send, 1);
+        Grid.SetColumn(attach, 1);
+        composer.Children.Add(attach);
+        Grid.SetColumn(send, 2);
         composer.Children.Add(send);
         DockPanel.SetDock(composer, Dock.Bottom);
         panel.Children.Add(top);

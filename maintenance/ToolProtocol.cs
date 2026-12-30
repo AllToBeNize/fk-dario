@@ -11,7 +11,8 @@ internal sealed class ToolProtocol(
     Func<CommandRequest, CancellationToken, Task<CommandAnswer?>> command,
     Action initialized,
     Func<GlobRequest, CancellationToken, Task<SearchAnswer?>>? glob = null,
-    Func<GrepRequest, CancellationToken, Task<SearchAnswer?>>? grep = null)
+    Func<GrepRequest, CancellationToken, Task<SearchAnswer?>>? grep = null,
+    Func<ImageRequest, CancellationToken, Task<ImageAnswer?>>? image = null)
 {
     private readonly HashSet<string> calls = new(StringComparer.Ordinal);
     private readonly object gate = new();
@@ -123,6 +124,14 @@ internal sealed class ToolProtocol(
                         max_results = new { type = "integer", minimum = 1, maximum = 200 }
                     } },
                 annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false }
+            }, new {
+                name = "view_image",
+                description = "View one image the user attached to a message in this session. Pass the exact img- ID shown in the user's message. File paths are not accepted. Large images are already scaled down.",
+                inputSchema = new { type = "object", required = new[] { "id" }, additionalProperties = false,
+                    properties = new {
+                        id = new { type = "string", pattern = "^img-[0-9a-f]{16}$" }
+                    } },
+                annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false }
             } } });
         if (method != "tools/call") return Error(-32601);
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("name", out var name) ||
@@ -135,6 +144,7 @@ internal sealed class ToolProtocol(
         CommandRequest? commandRequest = null;
         GlobRequest? globRequest = null;
         GrepRequest? grepRequest = null;
+        ImageRequest? imageRequest = null;
         if (tool == "read_text")
         {
             if (!hasArgs || values.EnumerateObject().Any(p => p.Name is not ("path" or "first" or "count")) ||
@@ -240,6 +250,14 @@ internal sealed class ToolProtocol(
                 return Error(-32602);
             grepRequest = new GrepRequest(expression, directory, include, caseSensitive, maxResults);
         }
+        else if (tool == "view_image")
+        {
+            if (!hasArgs || values.EnumerateObject().Any(p => p.Name != "id") ||
+                !values.TryGetProperty("id", out var imageId) || imageId.ValueKind != JsonValueKind.String)
+                return Error(-32602);
+            imageRequest = new ImageRequest(imageId.GetString()!);
+            if (!imageRequest.Valid) return Error(-32602);
+        }
         else return Error(-32602);
         string key = id.ValueKind == JsonValueKind.String ? "s" + id.GetString() : "n" + id.GetInt64();
         lock (gate) { if (!calls.Add(key)) return Error(-32600); }
@@ -247,6 +265,18 @@ internal sealed class ToolProtocol(
         {
             using var expiry = CancellationTokenSource.CreateLinkedTokenSource(stop);
             expiry.CancelAfter(TimeSpan.FromSeconds(commandRequest != null ? 900 : 90));
+            if (imageRequest != null)
+            {
+                ImageAnswer? answer = null;
+                try { answer = image == null ? null : await image(imageRequest, expiry.Token).WaitAsync(expiry.Token); }
+                catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+                stop.ThrowIfCancellationRequested();
+                if (answer == null || expiry.IsCancellationRequested) answer = new ImageAnswer(false, "Declined");
+                if (answer is { Ok: true, Data: not null, MimeType: not null })
+                    return Ok(new { isError = false, content = new[] { new {
+                        type = "image", data = Convert.ToBase64String(answer.Data), mimeType = answer.MimeType } } });
+                return Ok(new { isError = true, content = new[] { new { type = "text", text = answer.Message } } });
+            }
             if (globRequest != null || grepRequest != null)
             {
                 SearchAnswer? answer = null;

@@ -141,7 +141,8 @@ public partial class MainWindow
                 if (toolStop == lease && !lease.IsCancellationRequested) AttachTools(attachment);
             }),
                 (globRequest,ct) => Dispatcher.InvokeAsync(() => RequestGlob(lease, globRequest, ct)).Task.Unwrap(),
-                (grepRequest,ct) => Dispatcher.InvokeAsync(() => RequestGrep(lease, grepRequest, ct)).Task.Unwrap());
+                (grepRequest,ct) => Dispatcher.InvokeAsync(() => RequestGrep(lease, grepRequest, ct)).Task.Unwrap(),
+                (imageRequest,ct) => Dispatcher.InvokeAsync(() => RequestImage(lease, imageRequest, ct)).Task);
             await Task.Run(() => link.Run(lease.Token));
         }
         catch (SetupException ex) { ToolStatus.Text = ex.Message; }
@@ -285,6 +286,12 @@ public partial class MainWindow
         catch (SetupException ex) { return new SearchAnswer(false, ex.Message); }
         catch (OperationCanceledException) { return null; }
         catch { return new SearchAnswer(false, "Unavailable"); }
+    }
+
+    private ImageAnswer? RequestImage(CancellationTokenSource lease, ImageRequest request, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || lease != toolStop) return new ImageAnswer(false, "Declined");
+        return terminal?.ReadImage(request) ?? new ImageAnswer(false, "Unavailable");
     }
 
     private async Task<EditAnswer?> RequestEdit(CancellationTokenSource lease, EditRequest change, CancellationToken ct)

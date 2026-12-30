@@ -72,7 +72,8 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
                                Func<CommandRequest, CancellationToken, Task<CommandAnswer?>> shellCommand,
                                Action<ToolAttachment?>? onBound = null,
                                Func<GlobRequest, CancellationToken, Task<SearchAnswer?>>? glob = null,
-                               Func<GrepRequest, CancellationToken, Task<SearchAnswer?>>? grep = null)
+                               Func<GrepRequest, CancellationToken, Task<SearchAnswer?>>? grep = null,
+                               Func<ImageRequest, CancellationToken, Task<ImageAnswer?>>? image = null)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -152,7 +153,7 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
             {
                 onBound?.Invoke(attachment with { Session = null }); // Discard the one-use launch template.
                 update("MCP 已就绪 · 等待请求；本地工具权限由 Claude Code 控制。最长连接 8 小时。");
-            }, glob, grep);
+            }, glob, grep, image);
             var control = Watch(output, ct);
             // Caller cancellation and connection loss are handled by failed.Task and
             // the outer finally; the source intentionally outlives this scope while

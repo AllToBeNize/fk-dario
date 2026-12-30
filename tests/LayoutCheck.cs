@@ -34,6 +34,7 @@ public partial class MainWindow
         Host.Text = "192.0.2.10";
         InitialExit.Text = "192.0.2.20";
         Render("connect");
+        TerminalPane.CheckComposer(File.ReadAllBytes(Path.Combine(output, "connect.png")));
         DailyTab.IsChecked = true;
         Render("daily", 810, 555);
         if (!OpenCli.IsTabStop || !PrepareCli.Focusable || !ResumeCli.IsTabStop) throw new InvalidOperationException();

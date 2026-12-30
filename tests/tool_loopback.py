@@ -88,14 +88,14 @@ class Fixture(paramiko.ServerInterface):
                     event["id"] = number
                 peer.sendall(json.dumps(event).encode() + b"\n")
                 if number is not None and number != 6:
-                    reply = json.loads(reader.readline(262144))
+                    reply = json.loads(reader.readline(2 * 1024 * 1024))
                     assert reply["id"] == number
                     return reply
 
             rpc("initialize", 1, protocolVersion="2025-11-25")
             rpc("notifications/initialized")
             tools = rpc("tools/list", 2)["result"]["tools"]
-            assert [item["name"] for item in tools] == ["request_text", "read_text", "edit_text", "create_text", "run_command", "glob", "grep"]
+            assert [item["name"] for item in tools] == ["request_text", "read_text", "edit_text", "create_text", "run_command", "glob", "grep", "view_image"]
             assert "error" in rpc("tools/call", 3, name="write_server", arguments={})
             ok = rpc("tools/call", 4, name="read_text", arguments={"path":"docs/sample.md","first":1,"count":2})
             assert ok["result"]["content"][0]["text"] == "fixture sample"
@@ -110,6 +110,9 @@ class Fixture(paramiko.ServerInterface):
             assert globbed["result"]["content"][0]["text"] == "fixture.cs" and not globbed["result"]["isError"]
             grepped = rpc("tools/call", 11, name="grep", arguments={"pattern":"needle","include":"*.cs"})
             assert grepped["result"]["content"][0]["text"] == "fixture.cs:1: needle" and not grepped["result"]["isError"]
+            viewed = rpc("tools/call", 12, name="view_image", arguments={"id":"img-0123456789abcdef"})["result"]
+            assert viewed["content"][0]["type"] == "image" and not viewed["isError"]
+            assert base64.b64decode(viewed["content"][0]["data"]) == bytes(700000)
             rpc("tools/call", 6, name="request_text", arguments={})
             # Drop the link with an approval outstanding. No reply may cross into a later session.
             assert client.stdout.readline().strip() == "approval pending"
