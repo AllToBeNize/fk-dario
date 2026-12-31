@@ -7,7 +7,7 @@
         MinWidth="850" MinHeight="555" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         WindowStartupLocation="CenterScreen" Closing="OnClosing" PreviewKeyDown="WindowKey">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="46" ResizeBorderThickness="6" GlassFrameThickness="-1" UseAeroCaptionButtons="False" CornerRadius="0"/>
+        <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="-1" UseAeroCaptionButtons="False" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <Style TargetType="TextBlock">
@@ -245,7 +245,7 @@
         </Style>
     </Window.Resources>
     <DockPanel Background="{DynamicResource C181A19}">
-        <Border Background="{DynamicResource C1B1D1C}" BorderBrush="{DynamicResource C343837}" BorderThickness="0,0,0,1" Padding="16,0,0,0" MinHeight="52" DockPanel.Dock="Top">
+        <Border Background="{DynamicResource C1B1D1C}" BorderBrush="{DynamicResource C343837}" BorderThickness="0,0,0,1" Padding="16,0,0,0" MinHeight="40" DockPanel.Dock="Top">
             <DockPanel>
                 <StackPanel x:Name="WindowButtons" DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
                     <StackPanel.Resources>
@@ -275,10 +275,10 @@
                 <TextBlock DockPanel.Dock="Right" x:Name="StatusName" Margin="0,0,14,0" Foreground="{DynamicResource CBCC5D3}" FontSize="13" VerticalAlignment="Center"/>
                 <local:ServerStatus x:Name="Vitals" DockPanel.Dock="Right" Margin="8,0,24,0" WindowChrome.IsHitTestVisibleInChrome="True"/>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource C90BFFF}" Margin="2,0,10,0">
+                <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource C90BFFF}" Margin="2,0,10,0">
                     <Path Data="M4,7.5 L8.5,12 4,16.5 M10,17 H14 M20,7.5 L15.5,12 20,16.5" Stroke="{DynamicResource C1B283B}" StrokeThickness="1.8"/>
                 </Border>
-                <TextBlock Text="JustCode" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="JustCode" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Border/>
             </DockPanel>

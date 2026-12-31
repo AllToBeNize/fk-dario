@@ -107,6 +107,9 @@ public partial class SessionPanel : UserControl
     public event Action<Guid>? Erased;
     private Guid renaming;
     private readonly HoverCard limitsCard;
+    internal ContextRing FiveRing { get; } = new(14, 2.4, "5 小时");
+    internal ContextRing WeekRing { get; } = new(14, 2.4, "本周");
+    private void ShowLimitsCard(object sender, RoutedEventArgs e) => limitsCard.Open();
 
     private SessionShortcut? Selected => drafting ? null : book.Items.Find(x => x.Id == book.Current);
     internal Guid CurrentId => Selected?.Id ?? Guid.Empty;
@@ -123,7 +126,8 @@ public partial class SessionPanel : UserControl
         Model.ItemsSource = SessionChoice.Models;
         Effort.ItemsSource = SessionChoice.Levels;
         Mode.ItemsSource = SessionChoice.Modes;
-        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Bottom) { Text = "打开对话后显示。需要在设置中启用用量显示。" };
+        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Top) { Text = "打开对话后显示账号用量。" };
+        (FiveHost.Child, WeekHost.Child) = (FiveRing, WeekRing);
         Refresh();
     }
 
@@ -172,19 +176,16 @@ public partial class SessionPanel : UserControl
 
     internal void ShowLimits(UsageInfo info)
     {
-        static void Show(TextBlock text, ProgressBar bar, TextBlock reset, double? used, string? left)
+        static void Show(TextBlock text, ContextRing ring, double? used)
         {
-            reset.Text = left == null ? "" : left.Replace(" 天", "d").Replace(" 小时", "h").Replace(" 分钟", "m") + " 后重置";
-            reset.Visibility = left == null ? Visibility.Collapsed : Visibility.Visible;
             text.Text = used == null ? "—" : $"{used:F0}%";
-            bar.Value = Math.Min(100, used ?? 0);
-            bar.Foreground = used >= 80 ? TerminalPane.Warning : TerminalPane.Accent;
+            ring.Set(used == null ? null : (int)Math.Round(used.Value));
         }
-        Show(FiveText, FiveBar, FiveReset, info.Five, info.FiveLeft);
-        Show(WeekText, WeekBar, WeekReset, info.Week, info.WeekLeft);
+        Show(FiveText, FiveRing, info.Five);
+        Show(WeekText, WeekRing, info.Week);
         static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
             $"{name}：已用 {used:0.#}%" + (left == null ? "" : $"，约 {left}后重置");
-        limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
+        limitsCard.Text = Line("时段（每 5 小时）", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
             $"\n更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准";
     }
 

@@ -22,7 +22,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SessionDesk.OpenSession = resume => _ = StartSessionAsync(resume);
-        ((FrameworkElement)Content).SizeChanged += (_, e) => Vitals.ShowCapacities(e.NewSize.Width >= 1010);
         Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         BuildList();
         RefreshLogin();
@@ -352,7 +351,7 @@ public partial class MainWindow : Window
             activeDesktop = window;
             window.SetAttachment(terminal == null ? attached : null);
             window.Review += ShowDesktopRequest;
-            window.Vitals.Display(session.Route?.Path.Label, latest, compact: true, missing: missingSample);
+            window.Vitals.Display(session.Route?.Path.Label, latest, missingSample);
             window.Closed += DesktopClosed;
             RefreshControls();
             State.Text = "桌面已打开。可切到日常会话审批，结束桌面后可继续维护。";

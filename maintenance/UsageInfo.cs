@@ -51,40 +51,40 @@ internal static class JsonNumbers
         value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : null;
 }
 
-// Share of the context window as a small pie-style ring.
+// A share as a small ring: the context window, the account limits and the server load.
 internal sealed class ContextRing : FrameworkElement
 {
-    private static readonly Pen Track = Line(Color.FromRgb(92, 99, 96));
-    private static readonly Pen Normal = Line(Color.FromRgb(143, 187, 255));
-    private static readonly Pen High = Line(Color.FromRgb(240, 163, 94));
+    private readonly Pen track, normal, high;
+    private readonly string name;
+    private readonly int limit;
     private int? percent;
 
-    private static Pen Line(Color color)
+    internal ContextRing(double size = 18, double thick = 3, string name = "上下文", int limit = 80)
     {
-        var pen = new Pen(Theme.Of(color.R, color.G, color.B), 3);
-        return pen;
-    }
-
-    internal ContextRing()
-    {
-        Width = Height = 18;
+        (this.name, this.limit) = (name, limit);
+        track = new Pen(Theme.Of(92, 99, 96), thick);
+        normal = new Pen(Theme.Of(143, 187, 255), thick);
+        high = new Pen(Theme.Of(240, 163, 94), thick);
+        Width = Height = size;
         VerticalAlignment = VerticalAlignment.Center;
         Set(null);
     }
 
+    internal int? Percent => percent;
+
     internal void Set(int? value)
     {
         percent = value;
-        AutomationProperties.SetName(this, value == null ? "上下文用量未知" : $"上下文已用 {value}%");
+        AutomationProperties.SetName(this, value == null ? name + "用量未知" : $"{name}已用 {value}%");
         InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext drawing)
     {
-        const double radius = 7.5, center = 9;
-        drawing.DrawEllipse(null, Track, new Point(center, center), radius, radius);
+        double center = Width / 2, radius = center - track.Thickness / 2;
+        drawing.DrawEllipse(null, track, new Point(center, center), radius, radius);
         if (percent is not > 0) return;
-        var pen = percent >= 80 ? High : Normal;
+        var pen = percent >= limit ? high : normal;
         if (percent >= 100) { drawing.DrawEllipse(null, pen, new Point(center, center), radius, radius); return; }
         double angle = percent.Value / 100.0 * 2 * Math.PI;
         var arc = new StreamGeometry();

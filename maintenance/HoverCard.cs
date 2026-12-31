@@ -33,11 +33,15 @@ internal sealed class HoverCard
         };
         target.MouseEnter += (_, _) => popup.IsOpen = text.Text.Length > 0;
         target.MouseLeave += (_, _) => popup.IsOpen = false;
+        // The same for the keyboard, on what it can reach.
+        target.GotKeyboardFocus += (_, _) => popup.IsOpen = text.Text.Length > 0;
+        target.LostKeyboardFocus += (_, _) => popup.IsOpen = target.IsMouseOver && text.Text.Length > 0;
         target.IsVisibleChanged += (_, _) => { if (!target.IsVisible) popup.IsOpen = false; };
         target.Unloaded += (_, _) => popup.IsOpen = false;
     }
 
     internal bool IsOpen => popup.IsOpen;
+    internal void Open() => popup.IsOpen = text.Text.Length > 0;
 
     internal string Text
     {

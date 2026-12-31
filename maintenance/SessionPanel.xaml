@@ -118,37 +118,28 @@
         </Style>
     </UserControl.Resources>
     <DockPanel Margin="10,10,8,8">
-        <Grid x:Name="Limits" DockPanel.Dock="Top" Margin="4,2,6,10" Background="Transparent">
-            <Grid.Resources>
-                <Style TargetType="ProgressBar">
-                    <Setter Property="Height" Value="3"/>
-                    <Setter Property="MinHeight" Value="3"/>
-                    <Setter Property="Maximum" Value="100"/>
-                    <Setter Property="Background" Value="{DynamicResource C3C413F}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource C8FBBFF}"/>
-                    <Setter Property="BorderThickness" Value="0"/>
-                    <Setter Property="Focusable" Value="False"/>
-                    <Setter Property="Margin" Value="0,4,0,0"/>
-                </Style>
-            </Grid.Resources>
-            <Grid.ColumnDefinitions><ColumnDefinition MaxWidth="86"/><ColumnDefinition Width="18"/><ColumnDefinition MaxWidth="86"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel>
-                <DockPanel>
-                    <TextBlock x:Name="FiveText" DockPanel.Dock="Right" Text="—" FontSize="12"/>
-                    <TextBlock Text="5 小时" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
-                </DockPanel>
-                <ProgressBar x:Name="FiveBar" AutomationProperties.Name="5 小时用量"/>
-                <TextBlock x:Name="FiveReset" FontSize="11" Foreground="{DynamicResource CA9AFAC}" Margin="0,3,0,0" TextWrapping="NoWrap" Visibility="Collapsed"/>
+        <!-- One quiet button; the numbers and the reset times are in its hover card. -->
+        <Button x:Name="Limits" DockPanel.Dock="Bottom" Margin="0,6,0,0" Click="ShowLimitsCard" Cursor="Hand" AutomationProperties.Name="账号用量">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Face" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="9,7">
+                        <ContentPresenter HorizontalAlignment="Left"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource C2B2E2D}"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource CA7D6FF}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <StackPanel Orientation="Horizontal">
+                <Border x:Name="FiveHost"/>
+                <TextBlock Text="时段" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
+                <TextBlock x:Name="FiveText" Text="—" FontSize="12" MinWidth="28" Margin="0,0,12,0"/>
+                <Border x:Name="WeekHost"/>
+                <TextBlock Text="本周" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
+                <TextBlock x:Name="WeekText" Text="—" FontSize="12"/>
             </StackPanel>
-            <StackPanel Grid.Column="2">
-                <DockPanel>
-                    <TextBlock x:Name="WeekText" DockPanel.Dock="Right" Text="—" FontSize="12"/>
-                    <TextBlock Text="本周" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
-                </DockPanel>
-                <ProgressBar x:Name="WeekBar" AutomationProperties.Name="本周用量"/>
-                <TextBlock x:Name="WeekReset" FontSize="11" Foreground="{DynamicResource CA9AFAC}" Margin="0,3,0,0" TextWrapping="NoWrap" Visibility="Collapsed"/>
-            </StackPanel>
-        </Grid>
+        </Button>
         <Button x:Name="AddSession" DockPanel.Dock="Top" Click="Add" Background="Transparent" HorizontalContentAlignment="Stretch"
                 Margin="0,0,0,4" AutomationProperties.Name="新对话">
             <DockPanel>

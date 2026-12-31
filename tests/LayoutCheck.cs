@@ -292,7 +292,7 @@ public partial class MainWindow
         await Task.Delay(300);
         // One top row: content starts at the window edge and the buttons end at the right one.
         var corner = CloseWindow.TransformToAncestor(this).TransformBounds(new Rect(CloseWindow.RenderSize));
-        if (corner.Top > 2 || corner.Height < 46 || Math.Abs(corner.Right - ActualWidth) > 2) throw new InvalidOperationException($"window buttons {corner} {ActualWidth}");
+        if (corner.Top > 2 || corner.Height < 38 || Math.Abs(corner.Right - ActualWidth) > 2) throw new InvalidOperationException($"window buttons {corner} {ActualWidth}");
         AskInNew("合成引用");
         UpdateLayout();
         if (homeQuotes is not { Count: 1, ActualHeight: > 40 } || !HomeNewSession.IsEnabled) throw new InvalidOperationException("home quote");
@@ -359,17 +359,18 @@ public partial class MainWindow
         homeGallery.Refresh();
         UsageChanged(new UsageInfo(23, "2 小时 13 分钟", 85, null, 35, "71k / 200k", 1.2, 7, 40, 51));
         await Task.Delay(100);
-        if (SessionDesk.FiveReset.Text != "2h 13m 后重置" || SessionDesk.FiveReset.ActualWidth > SessionDesk.FiveBar.ActualWidth ||
-            SessionDesk.WeekReset.Visibility != Visibility.Collapsed || SessionDesk.FiveBar.ActualHeight > 4 || SessionDesk.FiveBar.ActualWidth > 90) throw new InvalidOperationException("limit reset");
-        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.WeekBar.Value != 85 || SessionDesk.Limits.ActualHeight < 15 ||
+        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.FiveRing.Percent != 23 || SessionDesk.WeekRing.Percent != 85 || SessionDesk.Limits.ActualHeight is < 24 or > 40 ||
             Vitals.Visibility != Visibility.Visible || !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 51%"))
-            throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.WeekBar.Value}, " +
+            throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.WeekRing.Percent}, " +
                 $"{SessionDesk.Limits.ActualHeight}, {Vitals.Visibility}, {System.Windows.Automation.AutomationProperties.GetName(Vitals)}");
+        // Everything in the narrowest list still fits on the one line.
+        var narrow = SessionDesk.WeekText.TransformToAncestor(SessionDesk).TransformBounds(new Rect(SessionDesk.WeekText.RenderSize));
+        if (narrow.Right > SessionDesk.ActualWidth - 8 || narrow.Right > 215) throw new InvalidOperationException($"limits width {narrow} {SessionDesk.ActualWidth}");
         void Hover(RoutedEvent type) => SessionDesk.Limits.RaiseEvent(new System.Windows.Input.MouseEventArgs(
             System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = type });
         Hover(System.Windows.Input.Mouse.MouseEnterEvent);
         await Task.Delay(100);
-        if (!SessionDesk.LimitsCard.IsOpen || !SessionDesk.LimitsCard.Text.Contains("已用 23%")) throw new InvalidOperationException("limits hover");
+        if (!SessionDesk.LimitsCard.IsOpen || !SessionDesk.LimitsCard.Text.Contains("已用 23%，约 2 小时 13 分钟后重置")) throw new InvalidOperationException("limits hover");
         Hover(System.Windows.Input.Mouse.MouseLeaveEvent);
         if (SessionDesk.LimitsCard.IsOpen) throw new InvalidOperationException("limits hover stays");
         UsageChanged(null);
@@ -516,10 +517,10 @@ public partial class MainWindow
             foreach (FrameworkElement cell in Vitals.Children)
             {
                 var part = cell.TransformToAncestor(root).TransformBounds(new Rect(cell.RenderSize));
-                if (part.Width < 24 || part.Left < right || part.Bottom > 60) throw new InvalidOperationException($"header cell {width}: {part}");
+                if (part.Width < 24 || part.Left < right || part.Bottom > 40) throw new InvalidOperationException($"header cell {width}: {part}");
                 right = part.Right;
             }
-            if (area.Left < 150 || right > state.Left || area.Height > 46) throw new InvalidOperationException($"header {width}: {area} {state}");
+            if (area.Left < 150 || right > state.Left || area.Height > 24) throw new InvalidOperationException($"header {width}: {area} {state}");
         }
         // The conversation's name is one readable line at the top of the conversation itself.
         void Head(int width)
