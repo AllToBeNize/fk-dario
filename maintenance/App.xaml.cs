@@ -84,8 +84,10 @@ public partial class App : Application
             return;
         }
         var main = new MainWindow();
+        Theme.Dress(main);
         bool reconnect = false, monitor = false;
-        bool reopen = e.Args.SequenceEqual(new[] { "--tools", "--reopen" });
+        var place = e.Args is ["--tools", "--reopen", "--place", var talk, var where, var called] && Guid.TryParseExact(talk, "D", out var talkId) ? (Id: talkId, Folder: where, Name: called) : default;
+        bool reopen = place.Folder != null || e.Args.SequenceEqual(new[] { "--tools", "--reopen" });
         // Optional address for this launch only. Never initiate a connection or accept a host key.
         if (reopen || e.Args.SequenceEqual(new[] { "--tools" }))
         {
@@ -115,6 +117,7 @@ public partial class App : Application
         main.BindShortcuts();
         main.Show();
         if (monitor) main.MonitorServer();
+        if (place.Folder != null) main.SessionDesk.Place(place.Id, place.Folder, place.Name);
         if (reopen) main.SessionDesk.ReopenLast();
         if (reconnect) await main.ConnectAtStartup();
     }

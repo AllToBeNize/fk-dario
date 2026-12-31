@@ -271,7 +271,7 @@ internal sealed partial class TerminalPane : UserControl
     private readonly WebView2 view = new() { AllowExternalDrop = false, DefaultBackgroundColor = System.Drawing.Color.FromArgb(24, 26, 25) };
     private readonly TextBlock status = new()
     {
-        Foreground = Brushes.WhiteSmoke, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+        Foreground = Theme.Of(236, 238, 237), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(10, 5, 10, 5), FontSize = 13
     };
     private readonly Button review = new() { Content = "处理文件请求", Visibility = Visibility.Collapsed,
@@ -282,7 +282,7 @@ internal sealed partial class TerminalPane : UserControl
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top,
         Background = Brushes.Transparent, Foreground = Theme.Of(232, 237, 245),
         BorderThickness = new Thickness(0), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0),
-        FontSize = 15, CaretBrush = Brushes.White, IsEnabled = false
+        FontSize = 15, CaretBrush = Theme.Of(236, 238, 237), IsEnabled = false
     };
     private readonly TextBlock placeholder = new()
     {

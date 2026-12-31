@@ -1,4 +1,5 @@
-Session icon: original JustCode terminal and speech bubble design.
+Application icon: original JustCode design.
+Session icon: the Claude mark, geometry from Simple Icons (https://simpleicons.org/, CC0). Claude is a trademark of Anthropic; JustCode is not an Anthropic product.
 Settings and Wrench icon geometry from Lucide (https://lucide.dev/).
 
 ISC License

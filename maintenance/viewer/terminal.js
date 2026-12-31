@@ -314,7 +314,9 @@ window.chrome.webview.addEventListener('message',({data})=>{
     if(data.ended){chat?.end();return;}
     if(data.theme && typeof data.theme==='object'){
       for(const [name,color] of Object.entries(data.theme)) if(/^[0-9a-f]{6}$/.test(name) && /^#[0-9a-f]{6}$/.test(color)) document.documentElement.style.setProperty('--c'+name,color);
-      term.options.theme={background:data.theme['181a19'],foreground:data.theme.e4eaf3,cursor:data.theme['99beff']};
+      // The official interface draws its colors for a dark screen, so the terminal itself stays dark in a light theme.
+      term.options.theme=data.light===true?{background:'#181a19',foreground:'#e4eaf3',cursor:'#99beff'}:{background:data.theme['181a19'],foreground:data.theme.e4eaf3,cursor:data.theme['99beff']};
+      if(data.light===true) document.documentElement.style.setProperty('--term','#181a19'); else document.documentElement.style.removeProperty('--term');
       const style=document.documentElement.style,font=(name,value)=>value && /^[^"\\;{}<>]{1,80}$/.test(value)?style.setProperty(name,'"'+value+'"'):style.removeProperty(name);
       font('--ui',data.ui);font('--code',data.code);
       const scale=data.scale>=.5 && data.scale<=2?data.scale:1;

@@ -130,7 +130,7 @@ internal sealed class QuestionForm : Border
         var box = own[index] = new TextBox
         {
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxLength = 4000, MinHeight = 30, MaxHeight = 110, FontSize = 14, Margin = new Thickness(0),
-            Padding = new Thickness(4, 5, 4, 5), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Ink, CaretBrush = Brushes.White,
+            Padding = new Thickness(4, 5, 4, 5), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Ink, CaretBrush = Theme.Of(236, 238, 237),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         var hint = new TextBlock { Text = questions[index].Multiple ? "补充，或自行撰写回复" : "或自行撰写回复", Foreground = Quiet, IsHitTestVisible = false };

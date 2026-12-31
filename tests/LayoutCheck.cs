@@ -96,6 +96,66 @@ public partial class MainWindow
             request.RootElement.GetProperty("mode").GetString() != "default") throw new InvalidOperationException("join request");
     }
 
+    private static async Task CheckOrder(SessionPanel panel, Func<Task<int>> settle, Action<bool, string> require)
+    {
+        panel.Bind(null, null);
+        foreach (string name in new[] { "丁", "丙", "乙", "甲" }) { panel.Create(name, null); await Task.Delay(20); }
+        SessionRow[] rows() => [.. panel.Sessions.Items.Cast<SessionRow>()];
+        string order(string folder) => string.Concat(rows().Where(x => x.Group.Folder == folder).Select(x => x.Label));
+        Guid id(string name) => rows().Single(x => x.Label == name).Id;
+        require(order("") == "甲乙丙丁", "by last use " + order(""));
+        panel.MarkUsed(id("丁"));
+        require(order("") == "丁甲乙丙", "used one first");
+        panel.Arrange(id("丁"), "", id("乙"), true);
+        require(order("") == "甲乙丁丙", "arranged " + order(""));
+        panel.MarkUsed(id("丙"));
+        require(order("") == "甲乙丁丙", "arranged ones stay");
+        panel.AddProject("D:\\two");
+        panel.AddProject("D:\\one");
+        panel.NameProject("D:\\one", "名称");
+        panel.Arrange(id("乙"), "D:\\one");
+        panel.Arrange(id("甲"), "D:\\one", id("乙"), true);
+        require(order("D:\\one") == "乙甲" && order("") == "丁丙" && panel.ProjectName("d:\\ONE") == "名称", "into a project " + order("D:\\one"));
+        require(panel.Folders[0] == "D:\\one", "newest project first");
+        panel.ArrangeProject("D:\\one", "D:\\two", true);
+        require(panel.Folders[1] == "D:\\one", "projects arranged");
+        await settle();
+        ListBoxItem item(string name) => (ListBoxItem)Find(panel.Sessions, x => x is ListBoxItem { DataContext: SessionRow row } && row.Label == name)!;
+        static DependencyObject? Find(DependencyObject from, Func<DependencyObject, bool> wanted)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                var child = VisualTreeHelper.GetChild(from, i);
+                if (wanted(child)) return child;
+                if (Find(child, wanted) is { } found) return found;
+            }
+            return null;
+        }
+        var target = item("丙");
+        var low = panel.SpotAt(target.TranslatePoint(new Point(60, target.ActualHeight - 4), panel.Sessions), id("甲"), null);
+        require(low is { Folder: "", After: true } && low.Row == id("丙"), "spot beside a conversation");
+        var head = (Button)Find(panel.Sessions, x => x is Button { Uid: "Project", Tag: SessionGroup { Name: "名称" } })!;
+        var into = panel.SpotAt(head.TranslatePoint(new Point(60, 10), panel.Sessions), id("丙"), null);
+        require(into is { Folder: "D:\\one", Row: null }, "spot on a project");
+        require(panel.SpotAt(head.TranslatePoint(new Point(60, 4), panel.Sessions), Guid.Empty, "D:\\two") is { Project: "D:\\one", After: false }, "spot for a project");
+        // Pressing alone must not switch; releasing on the same row opens it.
+        int opened = 0;
+        EventHandler count = (_, _) => opened++;
+        panel.Opened += count;
+        var before = panel.CurrentId;
+        void Mouse(RoutedEvent kind) => Find(item("丁"), x => x is TextBlock)!.Dispatcher.Invoke(() =>
+            ((UIElement)Find(item("丁"), x => x is TextBlock)!).RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = kind }));
+        require(before != id("丁"), "another one is open");
+        Mouse(System.Windows.Input.Mouse.PreviewMouseDownEvent);
+        require(panel.CurrentId == before, "pressing does not switch");
+        Mouse(System.Windows.Input.Mouse.PreviewMouseUpEvent);
+        await settle();
+        require(panel.CurrentId == id("丁") && opened == 1, "releasing opens " + opened);
+        panel.Opened -= count;
+        panel.Place(id("丙"), AppContext.BaseDirectory.TrimEnd('\\'), "JustCode");
+        require(rows().Single(x => x.Label == "丙").Group.Name == "JustCode", "placed");
+    }
+
     private async Task CheckPictures()
     {
         static void Require(bool condition, string name) { if (!condition) throw new InvalidOperationException("pictures " + name); }
@@ -186,6 +246,7 @@ public partial class MainWindow
             await Rows();
             await Click("最近对话");
             Require(await Rows() == 3 + 5 && !Shows("one") && panel.Folders.Count == 2 && panel.Sessions.Items.Count == 8, "removed project " + await Rows());
+            await CheckOrder(panel, Rows, Require);
             panel.Bind(null, null);
             Require(await Rows() == 0 && Shows("项目") && Shows("还没有项目") && Shows("最近对话"), "titles without anything");
         }
@@ -224,7 +285,7 @@ public partial class MainWindow
         await CheckPictures();
         TerminalPane.CheckTab(TerminalHost);
         var look = Theme.Chosen;
-        Theme.Apply(new Theme.Look(2, null, null, 1.27));
+        Theme.Apply(new Theme.Look(3, null, null, 1.27));
         UpdateLayout();
         if (HomeInput.FontSize != 19 || HomePlaceholder.FontSize != 19 || Theme.TextFonts.Count == 0 || Theme.CodeFonts.Count == 0) throw new InvalidOperationException("font size");
         await Task.Delay(100);

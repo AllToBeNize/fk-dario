@@ -56,7 +56,7 @@ th,td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--c3438
 .file{padding:3px 14px}.file .what{flex:1}.file b{color:var(--ce6e9e7,#e6e9e7);font-weight:600}
 #chat .more{padding:6px 14px 10px;color:var(--cc3c9c6,#c3c9c6)}
 .foot{display:flex;gap:12px;align-items:center;font-size:12px;color:var(--c8a918d,#8a918d)}
-#chat .copy{font-size:12px;color:var(--ca9afac,#a9afac);padding:2px 0}#chat .copy:hover{color:#fff}
+#chat .copy{font-size:12px;color:var(--ca9afac,#a9afac);padding:2px 0}#chat .copy:hover{color:var(--ceceeed,#eceeed)}
 .note{text-align:center;color:var(--c8a918d,#8a918d);font-size:12px;margin:12px 0}
 .status{display:flex;align-items:center;gap:10px;color:var(--ca9afac,#a9afac);font-size:13px}.status>:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spin{flex:none;width:12px;height:12px;border:2px solid var(--c4a504d,#4a504d);border-top-color:var(--c8fbbff,#8fbbff);border-radius:50%;animation:turn 1s linear infinite}

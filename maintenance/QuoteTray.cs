@@ -40,7 +40,7 @@ internal sealed class QuoteTray : ScrollViewer
         {
             Text = remark, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 28, MaxHeight = 90, MaxLength = 4000, Margin = new Thickness(0),
             Padding = new Thickness(0, 3, 0, 3), Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0),
-            Foreground = Theme.Of(236, 238, 237), CaretBrush = System.Windows.Media.Brushes.White, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Foreground = Theme.Of(236, 238, 237), CaretBrush = Theme.Of(236, 238, 237), VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         AutomationProperties.SetName(box, "对这段的意见");
         var hint = new TextBlock { Text = "对这段的意见（可不写）", Foreground = Theme.Of(138, 145, 141), IsHitTestVisible = false, Visibility = remark.Length == 0 ? Visibility.Visible : Visibility.Collapsed };

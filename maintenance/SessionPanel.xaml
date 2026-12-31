@@ -4,7 +4,6 @@
     xmlns:local="clr-namespace:JustCode"
     FontFamily="{DynamicResource UiFont}" FontSize="13" Foreground="{DynamicResource CECEEED}" Background="{DynamicResource C1F2120}">
     <UserControl.Resources>
-        <local:FolderName x:Key="FolderName"/>
         <Style TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -200,7 +199,8 @@
                 </StackPanel>
             </StackPanel>
         </Border>
-        <ListBox x:Name="Sessions" SelectionChanged="SelectSession" MouseLeftButtonUp="ReopenSession" PreviewMouseRightButtonDown="RowRightClick" KeyDown="SessionKey"
+        <ListBox x:Name="Sessions" SelectionChanged="SelectSession" PreviewMouseLeftButtonDown="PressRow" PreviewMouseMove="DragRow" PreviewMouseLeftButtonUp="ReleaseRow"
+                 AllowDrop="True" DragOver="DragOverList" DragLeave="DragLeaveList" Drop="DropOnList" PreviewMouseRightButtonDown="RowRightClick" KeyDown="SessionKey"
                  AutomationProperties.Name="对话列表" Background="Transparent" BorderThickness="0" Padding="0"
                  ItemContainerStyle="{StaticResource Row}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.GroupStyle>
@@ -212,16 +212,16 @@
                                 <Setter.Value>
                                     <ControlTemplate TargetType="GroupItem">
                                         <StackPanel>
-                                            <DockPanel x:Name="HeadLine" Background="Transparent" Margin="0,10,0,2">
+                                            <DockPanel x:Name="HeadLine" Background="Transparent" Margin="0,12,0,3">
                                                 <Button x:Name="NewProject" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="＋" Click="AddProject" ToolTip="添加项目文件夹" AutomationProperties.Name="添加项目文件夹" Margin="2,0,3,0"/>
                                                 <Button x:Name="NewRecent" DockPanel.Dock="Right" Style="{StaticResource Icon}" Tag="" Click="AddInGroup" ToolTip="新建对话" AutomationProperties.Name="新建不指定项目的对话" Margin="2,0,3,0" Visibility="Collapsed" Opacity="0">
                                                     <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.4" Data="M12,3 H5 Q3,3 3,5 V19 Q3,21 5,21 H19 Q21,21 21,19 V12 M9,15 V12 L18,3 21,6 12,15 Z"/>
                                                 </Button>
-                                                <TextBlock x:Name="Title" Text="{Binding Name.Heading}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="10,4,0,4"/>
+                                                <TextBlock x:Name="Title" Text="{Binding Name.Heading}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource CECEEED}" Margin="10,3,0,3"/>
                                                 <Button x:Name="FoldRecent" Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Left" Margin="0" Padding="9,2" Visibility="Collapsed"
                                                         ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Heading}">
                                                     <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Name.Heading}" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
+                                                        <TextBlock Text="{Binding Name.Heading}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource CECEEED}"/>
                                                         <Path x:Name="RecentArrow" Width="8" Height="8" Data="M1,2.5 L4,5.5 7,2.5" Stroke="{DynamicResource CA9AFAC}" StrokeThickness="1.4" Margin="6,0,0,0" RenderTransformOrigin=".5,.5" VerticalAlignment="Center"/>
                                                         <TextBlock Text="{Binding Name.Summary}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="8,0,0,0"/>
                                                     </StackPanel>
@@ -235,21 +235,21 @@
                                                             <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.4" Data="M12,3 H5 Q3,3 3,5 V19 Q3,21 5,21 H19 Q21,21 21,19 V12 M9,15 V12 L18,3 21,6 12,15 Z"/>
                                                         </Button>
                                                     </StackPanel>
-                                                    <Button Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Stretch" Margin="0" Padding="9,4" MinHeight="30"
-                                                            ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Folder, Converter={StaticResource FolderName}}" AutomationProperties.HelpText="{Binding Name.Hint}">
+                                                    <Button Uid="Project" Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Stretch" Margin="0" Padding="9,4" MinHeight="30"
+                                                            ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Name}" AutomationProperties.HelpText="{Binding Name.Hint}">
                                                         <DockPanel>
                                                             <Path x:Name="FolderIcon" DockPanel.Dock="Left" Width="15" Height="13" Stretch="Fill" Data="M1,11 V2 Q1,1 2,1 H5.5 L7,3 H13 Q14,3 14,4 V5.5 M1,11 L3,5.5 H15.5 L13.5,11.5 H1.5 Z" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.3" StrokeLineJoin="Round" Margin="0,0,9,0" VerticalAlignment="Center"/>
                                                             <Ellipse x:Name="Active" DockPanel.Dock="Right" Width="6" Height="6" Fill="{DynamicResource C8FBBFF}" Margin="6,0,2,0" Visibility="Collapsed"/>
                                                             <TextBlock DockPanel.Dock="Right" Text="{Binding Name.Summary}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0,0,0"/>
-                                                            <TextBlock Text="{Binding Name.Folder, Converter={StaticResource FolderName}}" Foreground="{DynamicResource CECEEED}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Name.Name}" Foreground="{DynamicResource CECEEED}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                                         </DockPanel>
                                                     </Button>
                                                 </DockPanel>
                                             </Border>
                                             <StackPanel x:Name="Inside">
                                                 <ItemsPresenter/>
-                                                <TextBlock x:Name="Empty" Text="{Binding Name.Note}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="10,2,4,4"/>
-                                                <StackPanel x:Name="Foot" Orientation="Horizontal" Margin="7,0,0,0">
+                                                <TextBlock x:Name="Empty" Text="{Binding Name.Note}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="34,2,4,4"/>
+                                                <StackPanel x:Name="Foot" Orientation="Horizontal" Margin="28,0,0,0">
                                                     <Button x:Name="MoreRows" Style="{StaticResource Icon}" Content="{Binding Name.More}" Tag="{Binding Name}" Click="ShowMoreRows" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
                                                     <Button x:Name="FewerRows" Style="{StaticResource Icon}" Content="收起更多" Tag="{Binding Name}" Click="ShowFewerRows" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Visibility="Collapsed"/>
                                                 </StackPanel>
@@ -260,8 +260,6 @@
                                             <DataTrigger Binding="{Binding Name.IsProject}" Value="True">
                                                 <Setter TargetName="HeadLine" Property="Visibility" Value="Collapsed"/>
                                                 <Setter TargetName="ProjectLine" Property="Visibility" Value="Visible"/>
-                                                <Setter TargetName="Foot" Property="Margin" Value="28,0,0,0"/>
-                                                <Setter TargetName="Empty" Property="Margin" Value="34,2,4,4"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Name.Recent}" Value="True">
                                                 <Setter TargetName="NewProject" Property="Visibility" Value="Collapsed"/>
@@ -312,7 +310,7 @@
                             <Path Data="M7,1 A6,6 0 0 1 13,7" Stroke="{DynamicResource C8FBBFF}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Grid>
                         <TextBlock x:Name="When" DockPanel.Dock="Right" Text="{Binding Tag}" Foreground="{DynamicResource CA9AFAC}" FontSize="12" Margin="8,0,0,0" TextWrapping="NoWrap"/>
-                        <TextBlock x:Name="Label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinHeight="26" Padding="0,4,0,0"/>
+                        <TextBlock x:Name="Label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinHeight="26" Padding="0,4,0,0" Margin="23,0,0,0"/>
                     </DockPanel>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Busy}" Value="True">
@@ -324,7 +322,6 @@
                                 </Storyboard></BeginStoryboard>
                             </DataTrigger.EnterActions>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Group.IsProject}" Value="True"><Setter TargetName="Label" Property="Margin" Value="23,0,0,0"/></DataTrigger>
                         <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                             <Setter TargetName="MoreActs" Property="Visibility" Value="Visible"/>
                             <Setter TargetName="Bin" Property="Visibility" Value="Visible"/>

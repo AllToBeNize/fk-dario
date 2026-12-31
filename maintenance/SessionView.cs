@@ -84,7 +84,7 @@ public partial class MainWindow
         bool draft = shownId == Guid.Empty;
         HomeProjectBar.Visibility = draft ? Visibility.Visible : Visibility.Collapsed;
         HomeTitle.Text = !draft ? SessionDesk.CurrentLabel : SessionDesk.Folder is { } folder
-            ? $"我们应该在 {FolderName.Of(folder)} 中做些什么？" : "我们应该做些什么？";
+            ? $"我们应该在 {SessionDesk.ProjectName(folder)} 中做些什么？" : "我们应该做些什么？";
         HomePlaceholder.Text = draft || !SessionDesk.CanResume ? "随心输入" : "输入消息，发送时恢复这个对话";
         if (homeGallery == null)
         {
@@ -104,7 +104,7 @@ public partial class MainWindow
     private void ListProjects()
     {
         var options = new List<ProjectOption> { new("不指定项目", null) };
-        options.AddRange(SessionDesk.Folders.Select(x => new ProjectOption(FolderName.Of(x), x)));
+        options.AddRange(SessionDesk.Folders.Select(x => new ProjectOption(SessionDesk.ProjectName(x), x)));
         options.Add(new("选择文件夹…", null, true));
         HomeProject.ItemsSource = options;
         HomeProject.SelectedItem = options.Find(x => !x.Browse &&

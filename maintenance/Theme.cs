@@ -9,10 +9,23 @@ using System.Windows.Media;
 namespace JustCode;
 
 // One color table for the whole client. Every fixed color is a key; a theme only decides what is drawn for it.
-// Meaning stays: success, warnings and errors keep their colors in every theme.
+// Meaning stays: success, warnings and errors keep their hue in every theme, darker on light paper.
 internal static class Theme
 {
-    internal static readonly string[] Names = ["石墨（默认）", "纯黑", "深蓝", "墨绿", "淡紫", "微黄（Claude 风格）", "暖黄"];
+    // Ramp: what replaces the grays of the default theme, by their lightness, from the window background to the text.
+    private sealed record Skin(string Name, bool Light, string Ramp, string Accent, string OnAccent);
+    private static readonly double[] steps = [0.098, 0.125, 0.155, 0.175, 0.206, 0.22, 0.25, 0.30, 0.35, 0.51, 0.67, 0.776, 0.93];
+    private static readonly Skin[] skins =
+    [
+        new("石墨（默认）", false, "", "8FBBFF", "142238"),
+        new("黑", false, "000000 0B0B0B 141414 181818 1C1C1C 232323 2C2C2C 3A3A3A 484848 868686 A0A0A0 C8C8C8 F2F2F2", "8FBBFF", "142238"),
+        new("白", true, "FFFFFF F7F8F9 FFFFFF EFF1F4 F0F2F5 E6E9EE DCE0E6 CDD2D9 B8BFC8 69717B 5A626C 424A53 1F2328", "2059C9", "FFFFFF"),
+        new("奶白橙", true, "FAF9F5 F3F1EA FFFFFF ECE9DE EFECE2 E6E2D5 DDD8CA CFC9BA BBB4A4 6F695D 625E54 47443C 262521", "AB4B28", "FFFFFF"),
+        new("暖奶茶", true, "FBF5EA F4E9D8 FFFAF1 F0E2CC F3E5D0 ECDAC0 E2CFB0 D3BE9C BFA985 735F47 665540 55452F 33281C", "A2451B", "FFFFFF"),
+        new("暖夜", false, "262624 1F1E1D 2D2C2A 31302D 363431 393733 43413C 504D47 5F5B53 938F84 AFACA1 CFCCC0 F5F4ED", "E48F6F", "1F1512")
+    ];
+    internal static readonly string[] Names = [.. skins.Select(x => x.Name)];
+    internal static bool Light => skins[Current].Light;
     private static readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "appearance.json");
     private const string Keys = "142238 171A1F 181A19 181C22 1B1D1C 1B283B 1C293A 1D2633 1F2120 1F2228 232830 262928 282E38 283B55 28558B 292F3A 2A3C55 2B2E2D 303433 313741 324968 333635 343837 363A38 365883 373B44 384961 3C413F 3E4341 40454C 424644 454B48 455975 474D4A 4A504D 565C59 565D5A 596375 656F80 6A726F 8B9390 8FBBFF 90BFFF 91B9EB 9CC8FF 9EC6FF A3A9A6 A7D6FF A9AFAC A9CEFF B1BACA B1BCCD B9D5FA BAD4FF BBC5D5 BCC5D3 BCC8DA BDCCDF BFD8FF C0C9D7 C3C9C6 C4CDDA CDE2FF DDE1DF DDE7F5 DEE6F2 E7EDF5 EBEFF5 ECEEED F1F3F2 F1F6FF FFB7B0 FFCD82";
     private const string PageKeys = "17301f 181a19 202322 202833 262928 2a2d2c 2b3644 2c302e 2f3a4b 313534 333635 343837 3a1f1d 3a485e 3d4240 3d5f8f 3e4341 454a48 4a504d 4cc38a 565d5a 7d8581 8a918d 8fbbff a9afac a9caff b9bfbc c3c9c6 e6e9e7 eceeed ff8b7e ff9c90 e4eaf3 99beff";
@@ -87,6 +100,7 @@ internal static class Theme
             Application.Current.Resources["C" + key] = brush;
         }
         foreach (var (color, brush) in brushes) brush.Color = Map(color);
+        foreach (var window in Application.Current.Windows.OfType<MainWindow>()) Dress(window);
         Changed?.Invoke();
     }
 
@@ -99,22 +113,58 @@ internal static class Theme
 
     internal static Color Map(Color color)
     {
+        var skin = skins[Current];
         if (Current == 0) return color;
+        // Text on the accent color.
+        if (color == Read("142238") || color == Read("1B283B")) return Read(skin.OnAccent);
         var (hue, saturation, light) = Split(color);
         int spread = Math.Max(color.R, Math.Max(color.G, color.B)) - Math.Min(color.R, Math.Min(color.G, color.B));
-        bool gray = spread <= 14, blue = !gray && hue is >= 195 and <= 240;
-        if (!gray && !blue) return color;
-        bool surface = light < 0.42;
-        return Current switch
+        bool surface = light < 0.42, bluish = hue is >= 195 and <= 240;
+        if (spread <= 14 || !surface && bluish && spread <= 34) return Gray(skin, light);
+        if (bluish)
         {
-            1 => gray && surface ? Join(hue, saturation, Math.Max(0, (light - 0.095) * 1.1)) : color,
-            2 => gray && surface ? Join(220, 0.24, light * 1.05) : color,
-            3 => gray ? surface ? Join(155, 0.10, light) : color : Join(156, saturation * 0.5, light * 0.95),
-            // Warm gray with a clay accent, then a stronger yellow with an amber accent.
-            5 => gray ? surface ? Join(50, 0.045, light + 0.035) : Join(48, 0.14, light) : Join(17, saturation * 0.66, surface ? light * 0.9 : Math.Min(light, 0.71 + (1 - saturation) * 0.2)),
-            6 => gray ? surface ? Join(43, 0.17, light * 1.08) : Join(46, 0.28, light) : Join(43, saturation * 0.78, surface ? light * 0.85 : Math.Min(light, 0.69 + (1 - saturation) * 0.2)),
-            _ => gray ? surface ? Join(262, 0.09, light * 1.03) : color : Join(262, saturation * 0.8, Math.Min(0.84, light * 1.03))
-        };
+            var accent = Read(skin.Accent);
+            // A tinted surface, the accent itself, or text in a hint of it.
+            return surface ? Mix(Gray(skin, 0.098), accent, Math.Clamp((light - 0.09) * 1.1, 0.04, 0.4))
+                : light <= 0.8 ? accent : Mix(accent, Gray(skin, 0.93), Math.Clamp((light - 0.8) * 3, 0, 0.7));
+        }
+        if (!skin.Light) return color;
+        if (surface) return Join(hue, 0.5, 0.91);
+        var paper = Gray(skin, 0.22);
+        Color ink = color;
+        for (double x = Math.Min(light, 0.6); x > 0.1 && Contrast(ink, paper) < 4.6; x -= 0.01) ink = Join(hue, Math.Min(saturation, 0.8), x);
+        return ink;
+    }
+
+    private static Color Gray(Skin skin, double light)
+    {
+        var ramp = skin.Ramp.Split(' ');
+        if (light <= steps[0]) return Read(ramp[0]);
+        for (int i = 1; i < steps.Length; i++)
+            if (light <= steps[i]) return Mix(Read(ramp[i - 1]), Read(ramp[i]), (light - steps[i - 1]) / (steps[i] - steps[i - 1]));
+        return Read(ramp[^1]);
+    }
+
+    private static Color Mix(Color from, Color to, double part)
+    {
+        byte At(byte a, byte b) => (byte)Math.Round(a + (b - a) * part);
+        return Color.FromRgb(At(from.R, to.R), At(from.G, to.G), At(from.B, to.B));
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        static double Part(byte x) => x / 255d <= 0.03928 ? x / 255d / 12.92 : Math.Pow((x / 255d + 0.055) / 1.055, 2.4);
+        static double Bright(Color c) => 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
+        return (Math.Max(Bright(a), Bright(b)) + 0.05) / (Math.Min(Bright(a), Bright(b)) + 0.05);
+    }
+
+    // The system's own menus, scroll bars and text boxes follow as well.
+    internal static void Dress(Window window)
+    {
+#pragma warning disable WPF0001
+        var mode = Light ? ThemeMode.Light : ThemeMode.Dark;
+        if (window.ThemeMode != mode) window.ThemeMode = mode;
+#pragma warning restore WPF0001
     }
 
     private static (double Hue, double Saturation, double Light) Split(Color color)
@@ -141,12 +191,6 @@ internal static class Theme
 #if DEBUG
     internal static void Check(Func<string, Color> shown)
     {
-        static double Bright(Color c)
-        {
-            static double Part(byte x) => x / 255d <= 0.03928 ? x / 255d / 12.92 : Math.Pow((x / 255d + 0.055) / 1.055, 2.4);
-            return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
-        }
-        static double Contrast(Color a, Color b) => (Math.Max(Bright(a), Bright(b)) + 0.05) / (Math.Min(Bright(a), Bright(b)) + 0.05);
         var before = Chosen;
         var accent = Of(143, 187, 255);
         try
@@ -154,26 +198,16 @@ internal static class Theme
             for (int i = 0; i < Names.Length; i++)
             {
                 Apply(i);
-                foreach (string ink in new[] { "ECEEED", "A9AFAC", "8FBBFF", "F0A35E" })
-                    foreach (string paper in new[] { "181A19", "1F2120", "333635", "202833" })
+                foreach (string ink in new[] { "ECEEED", "A9AFAC", "8FBBFF", "F0A35E", "7BDBAF", "FF8B7E", "C3C9C6", "BFD8FF" })
+                    foreach (string paper in new[] { "181A19", "1F2120", "262928", "2B2E2D", "333635", "202833" })
                         if (Contrast(Map(Read(ink)), Map(Read(paper))) < 4.5) throw new InvalidOperationException($"theme {i} contrast {ink} on {paper}");
+                if (Contrast(Map(Read("142238")), Map(Read("8FBBFF"))) < 4.5 || Contrast(Map(Read("ECEEED")), Map(Read("28558B"))) < 4.5) throw new InvalidOperationException($"theme {i} buttons");
                 if (accent.Color != Map(Read("8FBBFF")) || shown("1F2120") != Map(Read("1F2120"))) throw new InvalidOperationException($"theme {i} not applied");
                 if (i == 0 && shown("1F2120") != Read("1F2120") || i > 0 && Map(Read("181A19")) == Read("181A19")) throw new InvalidOperationException($"theme {i} colors");
-                if (Map(Read("F0A35E")) != Read("F0A35E")) throw new InvalidOperationException("warning color changed");
+                if (!Light && Map(Read("F0A35E")) != Read("F0A35E")) throw new InvalidOperationException("warning color changed");
             }
         }
         finally { Apply(before); }
-        if (Environment.GetEnvironmentVariable("JUSTCODE_SHOT") is { Length: > 0 } folder)
-        {
-            var lines = new List<string>();
-            foreach (int i in new[] { 5, 6 })
-            {
-                Apply(i);
-                lines.Add(Names[i] + ": " + string.Join(" ", "181A19 1F2120 333635 202833 ECEEED A9AFAC 8FBBFF 28558B 142238 BCC8DA".Split(' ').Select(x => x + ">" + Map(Read(x)).ToString()[3..])));
-            }
-            Apply(before);
-            File.WriteAllLines(Path.Combine(folder, "theme-colors.txt"), lines);
-        }
     }
 #endif
 }
@@ -187,7 +221,7 @@ internal sealed partial class TerminalPane
         view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(paper.R, paper.G, paper.B);
         web.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(new
         {
-            theme = Theme.Page(), ui = Theme.Chosen.Font ?? "", code = Theme.Chosen.Code ?? "", scale = Theme.Chosen.Size
+            theme = Theme.Page(), ui = Theme.Chosen.Font ?? "", code = Theme.Chosen.Code ?? "", light = Theme.Light, scale = Theme.Chosen.Size
         }));
     }
 }

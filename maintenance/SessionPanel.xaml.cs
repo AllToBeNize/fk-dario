@@ -34,16 +34,19 @@ internal record SessionChoice(int Model, int Effort, int Mode)
 internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice, string? Folder = null,
     bool? Started = null, DateTimeOffset? Used = null, QuotaShare? Share = null);
 
-// Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
+// A name for a project that differs from its folder. Shown on this computer only.
+internal sealed record ProjectLabel(string Folder, string Name);
+
+// Manual holds the groups the user arranged by hand. Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
 internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current, List<string>? Folded = null,
-    List<string>? Projects = null)
+    List<string>? Projects = null, List<string>? Manual = null, List<ProjectLabel>? Names = null)
 {
     internal const int Limit = 500;
     internal static SessionBook Empty() => new(new(0, 0, 2), true, [], Guid.Empty);
 
     internal void Validate()
     {
-        if (!Defaults.Valid || Items.Count > Limit || Projects is { Count: > 2 * Limit } || Projects?.Any(x => x is not { Length: > 0 and <= 260 } || x.Any(char.IsControl)) == true || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
+        if (!Defaults.Valid || Items.Count > Limit || Names is { Count: > 2 * Limit } || Names?.Any(x => x is not { Folder.Length: > 0 and <= 260, Name.Length: > 0 and <= 36 } || x.Name.Any(char.IsControl)) == true || Projects is { Count: > 2 * Limit } || Projects?.Any(x => x is not { Length: > 0 and <= 260 } || x.Any(char.IsControl)) == true || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
             (Current != Guid.Empty && !Items.Any(x => x.Id == Current)) || Items.Any(x => x.Id == Guid.Empty || !x.Choice.Valid ||
                 x.Label.Length is < 1 or > 36 || x.Label.Any(char.IsControl) ||
                 x.Share is { Valid: false } || (x.Folder != null && (x.Folder.Length is 0 or > 260 || x.Folder.Any(char.IsControl))))) throw new InvalidDataException();
@@ -55,6 +58,7 @@ public sealed class SessionGroup(string folder)
 {
     public string Folder => folder;
     public string Heading { get; init; } = "";
+    public string Name { get; init; } = "";
     public string Note { get; init; } = "";
     public bool Recent { get; init; }
     public bool IsProject => folder.Length > 0;
@@ -312,7 +316,7 @@ public partial class SessionPanel : UserControl
     private void RemoveProject(string folder)
     {
         bool used = book.Items.Any(x => folder.Equals(x.Folder, StringComparison.OrdinalIgnoreCase));
-        if (used && !Floating.Ask(Window.GetWindow(this), $"移除项目「{FolderName.Of(folder)}」？\n里面的对话会移到「最近对话」，不再默认使用这个文件夹。文件夹本身和对话记录都不会删除。", "移除项目", "移除")) return;
+        if (used && !Floating.Ask(Window.GetWindow(this), $"移除项目「{ProjectName(folder)}」？\n里面的对话会移到「最近对话」，不再默认使用这个文件夹。文件夹本身和对话记录都不会删除。", "移除项目", "移除")) return;
         DropProject(folder);
     }
 
@@ -351,7 +355,9 @@ public partial class SessionPanel : UserControl
             menu.Items.Add(option);
         }
         if (Picked != null) Option("新建对话", () => Draft(folder));
+        Option("重命名", () => BeginProjectName(folder));
         Option("在资源管理器中打开", () => OpenProject(folder, Tell));
+        if (IsManual(folder)) Option("恢复按最近使用排序", () => { SetManual(folder, false); Refresh(true); });
         menu.Items.Add(new Separator());
         Option("移除项目", () => RemoveProject(folder));
         menu.IsOpen = true;
@@ -387,7 +393,7 @@ public partial class SessionPanel : UserControl
         loading = true;
         string query = Search.Text.Trim();
         var found = book.Items.Where(x => query.Length == 0 || x.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-            FolderName.Of(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase));
+            ProjectName(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase));
         var rows = new List<SessionRow>();
         var hits = found.ToLookup(x => x.Folder ?? "", StringComparer.OrdinalIgnoreCase);
         var projects = (book.Projects ?? []).Where(x => query.Length == 0 || hits.Contains(x)).ToList();
@@ -395,13 +401,13 @@ public partial class SessionPanel : UserControl
         var parts = new List<SessionGroup> { new("") { Heading = "项目", Note = projects.Count > 0 ? "" : query.Length > 0 ? "没有匹配的项目对话" : "还没有项目，点 ＋ 选一个文件夹" } };
         foreach (string folder in projects.Append(""))
         {
-            var all = hits[folder].OrderByDescending(x => x.Used ?? DateTimeOffset.MinValue).ToList();
+            var all = Ordered(folder, hits[folder]).ToList();
             int limit = query.Length > 0 ? int.MaxValue : shownMore.GetValueOrDefault(folder, FirstRows);
             // The open conversation and those with something going on are never hidden behind "show more".
             var shown = all.Where((x, i) => i < limit || x.Id == CurrentId || live.GetValueOrDefault(x.Id) is { Length: > 0 }).ToList();
             var group = new SessionGroup(folder)
             {
-                Heading = folder.Length == 0 ? "最近对话" : "", Recent = folder.Length == 0,
+                Heading = folder.Length == 0 ? "最近对话" : "", Name = folder.Length == 0 ? "" : ProjectName(folder), Recent = folder.Length == 0,
                 Note = all.Count > 0 ? "" : query.Length > 0 ? "没有匹配的对话" : "还没有对话",
                 Folded = query.Length == 0 && IsFolded(folder), Count = all.Count, Hidden = all.Count - shown.Count,
                 Extended = query.Length == 0 && limit > FirstRows && all.Count > FirstRows, Active = all.Any(x => live.GetValueOrDefault(x.Id) is { Length: > 0 })
@@ -426,7 +432,7 @@ public partial class SessionPanel : UserControl
         loading = true;
         KeepProjects();
         ShowRows();
-        if (renaming == Guid.Empty) TitleEdit.Text = CurrentLabel ?? "";
+        if (renaming == Guid.Empty && namingProject == null) TitleEdit.Text = CurrentLabel ?? "";
         Model.SelectedIndex = Choice.Model;
         Effort.SelectedIndex = Choice.Effort;
         Mode.SelectedIndex = Choice.Mode;
@@ -490,8 +496,12 @@ public partial class SessionPanel : UserControl
         // The first message names a conversation that was opened without one.
         bool named = book.Items[index].Started == false && Unnamed(item.Label) && !string.IsNullOrWhiteSpace(text) && text[0] != '/';
         if (named) item = item with { Label = TitleFrom(text!) };
-        book.Items.RemoveAt(index);
-        book.Items.Insert(0, item);
+        if (IsManual(item.Folder ?? "")) book.Items[index] = item;
+        else
+        {
+            book.Items.RemoveAt(index);
+            book.Items.Insert(0, item);
+        }
         Refresh(true);
         if (named) Named?.Invoke(id, item.Label);
     }
@@ -567,6 +577,17 @@ public partial class SessionPanel : UserControl
             ShowProjectMenu(group.Folder, null);
             return;
         }
+        if (e.OriginalSource is FrameworkElement { DataContext: CollectionViewGroup { Name: SessionGroup { Recent: true } } })
+        {
+            e.Handled = true;
+            if (!IsManual("")) return;
+            var menu = new ContextMenu { PlacementTarget = Sessions, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+            var option = new MenuItem { Header = "恢复按最近使用排序" };
+            option.Click += (_, _) => { SetManual("", false); Refresh(true); };
+            menu.Items.Add(option);
+            menu.IsOpen = true;
+            return;
+        }
         if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row }) return;
         e.Handled = true;
         ShowMenu(row, null);
@@ -619,14 +640,23 @@ public partial class SessionPanel : UserControl
 
     private void Move(Guid id, string? folder)
     {
-        int index = book.Items.FindIndex(x => x.Id == id);
-        if (index < 0) return;
-        book.Items[index] = book.Items[index] with { Folder = folder };
-        Refresh(true);
+        Arrange(id, folder ?? "");
+    }
+
+    private string? namingProject;
+
+    private void BeginProjectName(string folder)
+    {
+        renaming = Guid.Empty;
+        namingProject = folder;
+        TitleEdit.Text = ProjectName(folder);
+        RenameBox.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(() => { TitleEdit.Focus(); TitleEdit.SelectAll(); });
     }
 
     private void BeginRename(SessionShortcut item)
     {
+        namingProject = null;
         renaming = item.Id;
         TitleEdit.Text = item.Label;
         RenameBox.Visibility = Visibility.Visible;
@@ -636,6 +666,7 @@ public partial class SessionPanel : UserControl
     private void EndRename()
     {
         renaming = Guid.Empty;
+        namingProject = null;
         RenameBox.Visibility = Visibility.Collapsed;
     }
 
@@ -650,6 +681,12 @@ public partial class SessionPanel : UserControl
     private void Rename(object sender, RoutedEventArgs e)
     {
         var label = TitleEdit.Text.Trim();
+        if (namingProject is { } project)
+        {
+            EndRename();
+            NameProject(project, label);
+            return;
+        }
         if (label.Length == 0 || label.Any(char.IsControl)) { Tell("请输入对话名称。"); return; }
         var id = renaming == Guid.Empty ? CurrentId : renaming;
         int index = book.Items.FindIndex(x => x.Id == id);
@@ -685,18 +722,7 @@ public partial class SessionPanel : UserControl
     private void SelectSession(object sender, SelectionChangedEventArgs e)
     {
         if (loading || Sessions.SelectedItem is not SessionRow row || row.Id == CurrentId) return;
-        bool clicked = Mouse.LeftButton == MouseButtonState.Pressed;
         Pick(row.Id);
-        // The list is rebuilt by Pick, so open after this selection event has finished.
-        if (clicked) Dispatcher.BeginInvoke(() => { if (CurrentId == row.Id) Opened?.Invoke(this, EventArgs.Empty); });
-    }
-
-    // Clicking the already selected session returns to it from the settings page.
-    private void ReopenSession(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row } || row.Id != CurrentId) return;
-        Picked?.Invoke(this, EventArgs.Empty);
-        Opened?.Invoke(this, EventArgs.Empty);
     }
 
     private void SessionKey(object sender, KeyEventArgs e)
