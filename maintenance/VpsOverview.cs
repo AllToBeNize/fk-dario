@@ -132,7 +132,7 @@ public partial class MainWindow
 
     private string DailyHint() => HasPendingRequest ? "有文件请求待审批。请先查看。" :
         lives.Count > 1 ? $"{lives.Count} 个会话正在运行。" : terminal != null ? "会话窗口已打开。" :
-        "本机全部目录 · 输入消息即可开始，首次使用请在设置中授权工作机公钥。";
+        "本机全部目录 · 输入消息即可开始，首次使用请在设置中用管理员账户连接一次。";
 
     private void ChangeTab(object sender, RoutedEventArgs e)
     {

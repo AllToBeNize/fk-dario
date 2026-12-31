@@ -76,7 +76,7 @@ internal sealed class LimitsDetails : StackPanel
         week = Add("本周", LimitRings.Inner);
         note = Words(11.5, BoardParts.Quiet);
         Children.Add(new Border { BorderBrush = Theme.Of(60, 65, 63), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 0), Child = note });
-        Show(null, "打开对话后显示。");
+        Show(null, "收到第一条回复后显示。");
     }
 
     private Part Add(string name, Brush usual)
@@ -96,18 +96,18 @@ internal sealed class LimitsDetails : StackPanel
         return new(value, bar, reset, usual);
     }
 
-    internal void Show(UsageInfo? info, string about)
+    internal void Show(UsageInfo? info, string about, bool fiveDue = false, bool weekDue = false)
     {
-        static void Fill(Part part, double? used, string? left)
+        static void Fill(Part part, double? used, string? left, bool due)
         {
             part.Value.Text = used == null ? "—" : $"剩余 {LimitRings.Left(used):0.#}%";
             part.Value.Foreground = LimitRings.ColorOf(used, BoardParts.Text);
             part.Bar.Value = LimitRings.Left(used) ?? 0;
             part.Bar.Foreground = LimitRings.ColorOf(used, part.Usual);
-            part.Reset.Text = used == null ? "暂无数据" : left == null ? "官方未提供重置时间" : $"约 {left}后重置";
+            part.Reset.Text = due ? "已到重置时间，待刷新" : used == null ? "暂无数据" : left == null ? "官方未提供重置时间" : $"约 {left}后重置";
         }
-        Fill(five, info?.Five, info?.FiveLeft);
-        Fill(week, info?.Week, info?.WeekLeft);
+        Fill(five, info?.Five, info?.FiveLeft, fiveDue);
+        Fill(week, info?.Week, info?.WeekLeft, weekDue);
         note.Text = about;
     }
 }

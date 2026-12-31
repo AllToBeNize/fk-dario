@@ -106,7 +106,7 @@ class ExtraTests(unittest.TestCase):
     def test_load_survives_missing_values(self):
         out, waits = [], []
         chat.load(out.append, lambda wait: waits.append(wait) or len(waits) == 2)
-        self.assertEqual([set(x) for x in out], [{"k", "v", "cpu", "memory", "disk", "size", "running"}] * 2)
+        self.assertEqual([set(x) for x in out], [{"k", "v", "cpu", "memory", "disk", "size", "running", "limits"}] * 2)
         self.assertEqual(set(out[0]["size"]), {"cores", "model", "memory", "disk"})
         self.assertGreater(out[0]["size"]["cores"], 0)
 

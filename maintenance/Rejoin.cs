@@ -49,7 +49,7 @@ public partial class MainWindow
         try
         {
             using var key = TerminalKey(false);
-            await Task.Run(() => ChatLink.Load(key, KnownHosts, (_, _, _, _, running) =>
+            await Task.Run(() => ChatLink.Load(key, KnownHosts, (_, _, _, _, running, _) =>
             {
                 if (answered) return;
                 answered = true;

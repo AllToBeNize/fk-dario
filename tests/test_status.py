@@ -6,6 +6,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent / "gateway"
 
@@ -46,6 +47,38 @@ class StatusTests(unittest.TestCase):
         for data in (None, [], {}, {"rate_limits": None, "cost": {"total_cost_usd": "x"}},
                      {"rate_limits": {"five_hour": {"used_percentage": True, "resets_at": "\u001b[31m"}}, "context_window": {"used_percentage": None}}):
             self.assertEqual(status.account(data, 1000), empty)
+
+    def test_limits_are_shared_between_conversations(self):
+        status = load("status")
+        first, second = ("%d1111111-1111-4111-8111-111111111111" % n for n in (1, 2))
+
+        def report(session, spent, five=None, reset=9000, week=30, now=1000):
+            limits = {} if five is None else {"rate_limits": {"five_hour": {"used_percentage": five, "resets_at": reset},
+                                                              "seven_day": {"used_percentage": week, "resets_at": 90000}}}
+            status.keep(dict(limits, session_id=session, cost={"total_api_duration_ms": spent}), now)
+            return status.shared(now)
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": home}):
+            self.assertIsNone(status.shared(1000))
+            status.keep({}, 1000)
+            self.assertEqual(os.listdir(home), [])
+            self.assertIsNone(report(first, 0))
+            self.assertEqual(report(first, 5, 20.04), {"five": [20.0, 8000], "week": [30, 89000], "age": 0})
+            # Another conversation that only repeats older numbers changes nothing, not even the time.
+            self.assertEqual(report(second, 7, 12, now=1100), {"five": [20.0, 7900], "week": [30, 88900], "age": 100})
+            # Its next reply is certain, also when it is lower, as after a change of plan or account.
+            self.assertEqual(report(second, 8, 12, now=1200)["five"], [12, 7800])
+            self.assertEqual(report(first, 5, 20.04, now=1210)["five"], [20.0, 7790])
+            self.assertEqual(report(second, 9, 21, now=1220), {"five": [21, 7780], "week": [30, 88780], "age": 0})
+            # A new window replaces the old one; a conversation left over from the old one does not bring it back.
+            self.assertEqual(report(first, 6, 2, reset=27000, now=9100)["five"], [2, 17900])
+            self.assertEqual(report(second, 9, 21, now=9200)["five"], [2, 17800])
+            path = Path(status.limits_path())
+            self.assertEqual([x.name for x in path.parent.iterdir()], ["limits.json"])
+            for broken in ("", "[]", '{"five": [true, 1], "week": "x", "seen": 3}'):
+                path.write_text(broken)
+                self.assertIsNone(status.shared(9300))
+            self.assertEqual(report(first, 7, 3, reset=27000, now=9300)["five"], [3, 17700])
 
     def test_launch_adds_status_only_when_installed(self):
         terminal = load("terminal")

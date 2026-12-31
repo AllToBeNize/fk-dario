@@ -113,7 +113,12 @@ public partial class MainWindow
             var now = DateTimeOffset.Now;
             var (five, week) = meter.Take(value, now);
             var account = meter.Apply(value);
-            SessionDesk.ShowLimits(account);
+            // A conversation without a reply yet has no limits; what is shown stays, with its own time.
+            if ((value.Five ?? value.Week) != null && !SessionDesk.Synced)
+            {
+                SessionDesk.ShowLimits(account);
+                SessionDesk.KeepLimits(meter.Saved(SessionDesk.LastLimits, now));
+            }
             if (from != null) ShareGrowth(from, value, account, five, week, now);
         }
         ShowServerLoad();

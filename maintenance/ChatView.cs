@@ -13,7 +13,7 @@ namespace JustCode;
 // Follows the official transcript of the open conversation over the terminal's own SSH connection. Read-only.
 internal static class ChatLink
 {
-    internal const int Version = 8;
+    internal const int Version = 9;
     // The server's programs are older than this client. They are updated without asking; Manual only after that failed.
     internal static bool Stale, Manual;
 
@@ -25,7 +25,7 @@ internal static class ChatLink
     }
 
     // Load of the server with the conversation key, so it needs neither a conversation nor the administrator login.
-    internal static async Task<bool> Load(ToolIdentity identity, string known, Action<int?, int?, int?, ServerSize?, Guid[]?> show, CancellationToken stop)
+    internal static async Task<bool> Load(ToolIdentity identity, string known, Action<int?, int?, int?, ServerSize?, Guid[]?, SavedLimits?> show, CancellationToken stop)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(25));
@@ -39,7 +39,8 @@ internal static class ChatLink
             int? Read(string name) => item.RootElement.TryGetProperty(name, out var value) ? value.TryGetInt32Safe() : null;
             show(Read("cpu"), Read("memory"), Read("disk"), ServerSize.Parse(item.RootElement),
                 item.RootElement.TryGetProperty("running", out var running) && running.ValueKind == JsonValueKind.Array
-                    ? running.EnumerateArray().Select(x => Guid.TryParse(x.GetString(), out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).ToArray() : null);
+                    ? running.EnumerateArray().Select(x => Guid.TryParse(x.GetString(), out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).ToArray() : null,
+                SavedLimits.FromServer(item.RootElement, DateTimeOffset.Now));
         }, stop);
         if (!offered) Stale = true;
         return offered;

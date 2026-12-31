@@ -1,4 +1,6 @@
-"""Status line for the official CLI. Prints percentages only; reads no credentials, paths or conversation text."""
+"""Status line for the official CLI. Prints percentages only; reads no credentials, paths or conversation text.
+
+Keeps the last account limits in one small file of this account, so every workstation shows the same numbers."""
 import json
 import os
 import re
@@ -54,6 +56,90 @@ def account(data, now):
         show("ctx", percent(window.get("used_percentage")), tokens(window)), "$" + money))
 
 
+def limits_path():
+    home = os.environ.get("HOME", "")
+    return os.path.join(os.path.realpath(home), ".claude", "justcode", "limits.json") if os.path.isabs(home) else None
+
+
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def stored(path):
+    """What was kept before. Anything unexpected counts as nothing."""
+    try:
+        if os.path.realpath(path) != path or os.path.getsize(path) > 16384:
+            return {}
+        with open(path, encoding="utf-8") as source:
+            data = json.load(source)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    result = {}
+    for name in ("five", "week"):
+        value = data.get(name)
+        if isinstance(value, list) and len(value) == 2 and percent(value[0]) is not None and (value[1] is None or number(value[1])):
+            result[name] = value
+    if number(data.get("at")):
+        result["at"] = data["at"]
+    seen = data.get("seen")
+    result["seen"] = {k: v for k, v in seen.items() if number(v)} if isinstance(seen, dict) else {}
+    return result
+
+
+def newer(old, new, fresh):
+    """One limit as [used, reset]. A conversation repeats the numbers of its own last reply, so only a new reply is certain."""
+    if new is None or old is None or fresh:
+        return old if new is None else new
+    if new[1] is None:
+        return old
+    if old[1] is None or new[1] > old[1] + 600:
+        return new
+    return old if new[1] < old[1] - 600 else [max(old[0], new[0]), old[1]]
+
+
+def keep(data, now):
+    """Remembers the limits after a reply in any conversation of this account."""
+    path, session = limits_path(), data.get("session_id") if isinstance(data, dict) else None
+    spent = section(data, "cost").get("total_api_duration_ms")
+    if path is None or not isinstance(session, str) or not re.fullmatch("[0-9a-f-]{36}", session) or not number(spent):
+        return
+    before = stored(path)
+    seen = dict(before.get("seen", {}))
+    fresh = session in seen and seen[session] != spent
+    after = {}
+    for name, official in (("five", "five_hour"), ("week", "seven_day")):
+        part = section(data, "rate_limits", official)
+        used, reset = part.get("used_percentage"), part.get("resets_at")
+        new = None if percent(used) is None else [round(used, 1), reset if left(reset, now) else None]
+        after[name] = newer(before.get(name), new, fresh)
+    same = all(after[name] == before.get(name) for name in after)
+    if same and seen.get(session) == spent:
+        return
+    seen.pop(session, None)
+    seen[session] = spent  # The latest ones are at the end.
+    has = any(section(data, "rate_limits", name) for name in ("five_hour", "seven_day"))
+    after.update(at=now if has and (fresh or not same) else before.get("at", now), seen=dict(list(seen.items())[-40:]))
+    os.makedirs(os.path.dirname(path), 0o700, exist_ok=True)
+    temp = "%s.%d" % (path, os.getpid())
+    try:
+        with open(temp, "w", encoding="utf-8") as target:
+            json.dump(after, target)
+        os.replace(temp, path)
+    finally:
+        if os.path.lexists(temp):
+            os.unlink(temp)
+
+
+def shared(now):
+    """The kept limits for the clients: [used, seconds until the reset], and how long ago they were reported."""
+    path = limits_path()
+    data = stored(path) if path else {}
+    result = {name: [data[name][0], None if data[name][1] is None else int(data[name][1] - now)] for name in ("five", "week") if name in data}
+    return dict(result, age=max(0, int(now - data.get("at", now)))) if result else None
+
+
 def choice(data):
     """Model and effort in use. The model comes last because its name may contain spaces."""
     effort, model = section(data, "effort").get("level"), section(data, "model").get("display_name")
@@ -100,6 +186,7 @@ def main():
     data = attempt(lambda: json.loads(sys.stdin.buffer.read(262144)))
     sys.stdout.reconfigure(encoding="utf-8")
     print(account(data, time.time()))
+    attempt(lambda: keep(data, time.time()))
     print("  ".join(("\u25c8 " + show("cpu", attempt(processor)), show("mem", attempt(memory)), show("disk", attempt(disk)))) + choice(data))
 
 

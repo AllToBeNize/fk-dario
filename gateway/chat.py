@@ -14,9 +14,10 @@ import socket
 import stat
 import struct
 import sys
+import time
 import uuid
 
-VERSION = 8
+VERSION = 9
 HISTORY = 1500
 LINE = 24 * 1024 * 1024
 
@@ -256,7 +257,7 @@ def load(write, ended, project=""):
     keeper = status["attempt"](lambda: runpy.run_path(os.path.join(folder, "terminal.py"))["running"])
     while True:
         # Conversations that kept running on the server, by number only.
-        write({"k": "load", "v": VERSION, "running": status["attempt"](lambda: sorted(keeper(project))), **{name: status["attempt"](status[key]) for name, key in (("cpu", "processor"), ("memory", "memory"), ("disk", "disk"))},
+        write({"k": "load", "v": VERSION, "limits": status["attempt"](lambda: status["shared"](time.time())), "running": status["attempt"](lambda: sorted(keeper(project))), **{name: status["attempt"](status[key]) for name, key in (("cpu", "processor"), ("memory", "memory"), ("disk", "disk"))},
                "size": {name: status["attempt"](read) for name, read in (
                    ("cores", os.cpu_count), ("model", processor_name), ("memory", memory_size), ("disk", disk_size))}})
         if ended(3):

@@ -281,6 +281,7 @@ public partial class MainWindow : Window
                 _ = Watch(session!, route);
             }
             else await InspectAgain();
+            if (session is { } ssh) await LetIn(ssh);
         }
         catch (Exception ex)
         {

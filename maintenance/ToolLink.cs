@@ -57,7 +57,7 @@ internal sealed class ToolIdentity : IDisposable
         directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "ToolKeys");
         var key = Workstation.Open(host, port, user, create, Path.Combine(directory, Hash(root)),
             missing: root == LocalExcerpt.WorkstationScope
-                ? "缺少这台工作机的工具密钥。请到设置点击「准备专用公钥」，再通过独立维护流程授权。"
+                ? "这台电脑还没有授权。请到设置用管理员账户连接一次服务器，会自动完成授权。"
                 : "缺少这个项目的工具密钥。请先准备专用公钥，再通过独立维护流程授权。");
         return new ToolIdentity(key, host, port, user, root, directory);
     }

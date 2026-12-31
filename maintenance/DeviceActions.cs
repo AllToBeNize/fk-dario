@@ -82,7 +82,8 @@ public partial class MainWindow
             : (action == "install"
                 ? "创建或复核独立普通账户。按需添加官方 APT 软件源、安装依赖和 Claude Code 稳定版，并复查版本。\n"
                 : "核对已有独立账户和 Claude Code 版本。\n") +
-              "在本机生成或复用专用密钥，在 VPS 创建或复用独立诊断账户并登记公钥，仅用于查询版本。\n\n" +
+              "在本机生成或复用专用密钥，在 VPS 创建或复用独立诊断账户并登记公钥，仅用于查询版本。\n" +
+              "随后授权这台电脑使用会话和本机工具，各用一把只能运行固定程序的公钥。\n\n" +
               "不修改 SSH 服务、网络、时区或语言，不登录 Claude。中断后已完成的操作会保留。\n\n" +
               "已确认本人使用地点和服务器所在地均在 Anthropic 支持地区，继续操作吗？";
         return Floating.Ask(this, summary, action switch
@@ -133,8 +134,9 @@ public partial class MainWindow
             var verified = await Task.Run(() => key.Check(KnownHosts, package == "" ? null : package, ssh.Route));
             LinkState.Foreground = Green;
             LinkState.Text = $"只读验证通过  ·  Claude Code {verified}  ·  {DateTime.Now:HH:mm:ss}";
-            Report($"已用本机密钥独立查询到 Claude Code {verified}。会话未开放。");
+            Report($"已用本机密钥独立查询到 Claude Code {verified}。");
             State.Foreground = Green;
+            if (action != "verify") await LetIn(ssh);
         }
         catch (Exception ex)
         {

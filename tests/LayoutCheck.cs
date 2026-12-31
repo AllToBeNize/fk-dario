@@ -383,6 +383,80 @@ public partial class MainWindow
         if (SessionDesk.Choice.Model != 2 || SessionDesk.Choice.Mode != 1) throw new InvalidOperationException("choice not saved");
     }
 
+    // The limits of the last time are there after a restart, belong to one account, and expire at their reset.
+    // The request that lets this workstation in: complete, small enough for one SSH command, and read strictly.
+    private static void CheckAccess(string profile)
+    {
+        static void Require(bool value, string what) { if (!value) throw new InvalidOperationException("Access: " + what); }
+        string root = Path.Combine(profile, "access");
+        Directory.CreateDirectory(root);
+        using var terminal = ToolIdentity.Open("127.0.0.1", 22, "fixture", root, true, Path.Combine(root, "a"));
+        using var tool = ToolIdentity.Open("127.0.0.1", 22, "fixture", root, true, Path.Combine(root, "b"));
+        var (command, input) = VpsSession.AccessRequest(terminal, tool);
+        Require(command.Length < 100_000 && !command.Contains('\n') && !input.Contains('\n'), "size " + command.Length);
+        using (var files = JsonDocument.Parse(input))
+            Require(files.RootElement.EnumerateObject().Count() == 5 && files.RootElement.EnumerateObject().All(x => x.Value.GetString()!.Length > 500), "files");
+        using (var options = JsonDocument.Parse(Convert.FromBase64String(command[(command.LastIndexOf(' ', command.Length - 5) + 1)..].Split(';')[0])))
+        {
+            var key = options.RootElement.GetProperty("tool");
+            Require(options.RootElement.GetProperty("mode").GetString() == "access" && key.GetProperty("publicKey").GetString()!.Length == 544 &&
+                key.GetProperty("device").GetString() == tool.Device && key.GetProperty("project").GetString()!.Length == 32, "options");
+        }
+        string done = "{\"kind\":\"done\",\"item\":\"access\",\"device\":\"" + tool.Device + "\",\"changed\":true}\n";
+        Require(VpsSession.AccessResult("{\"kind\":\"step\",\"text\":\"x\"}\n" + done, tool.Device), "result");
+        foreach (string bad in new[] { "", done.Replace("jct_", "jct-"), "{\"kind\":\"error\",\"text\":\"no\"}\n" + done })
+        {
+            bool refused = false;
+            try { VpsSession.AccessResult(bad, tool.Device); }
+            catch (SetupException) { refused = true; }
+            Require(refused, "refusal");
+        }
+    }
+
+    private void CheckSavedLimits(string profile)
+    {
+        void Require(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException($"saved limits {name}: {SessionDesk.FiveText.Text}, {SessionDesk.WeekText.Text}, {SessionDesk.LimitsCard.Text}");
+        }
+        var now = DateTimeOffset.Now;
+        Require(SessionDesk.FiveText.Text == "—" && SessionDesk.LimitsCard.Text.Contains("第一条回复"), "none");
+        meter.Restore(null, now);
+        UsageChanged(new UsageInfo(null, null, null, null, 1, null, null, null, null, null));
+        Require(SessionDesk.LastLimits == null && SessionDesk.LimitsCard.Text.Contains("第一条回复"), "before a reply");
+        UsageChanged(new UsageInfo(40, "2 小时 0 分钟", 30, "3 天 0 小时", null, null, null, null, null, null));
+        Require(SessionDesk.FiveText.Text == "剩 60%" && File.Exists(SessionDesk.LimitsStore), "live");
+        SessionDesk.Bind("device-b/project-a", null, profile);
+        Require(SessionDesk.FiveText.Text == "—" && SessionDesk.LastLimits == null, "other account");
+        SessionDesk.Bind("device-a/project-a", null, profile);
+        Require(SessionDesk.FiveText.Text == "剩 60%" && SessionDesk.WeekText.Text == "剩 70%" && SessionDesk.LimitsCard.Text.Contains("上次更新于"), "restart");
+        // An idle conversation that reports older numbers does not replace the saved ones.
+        meter.Restore(SessionDesk.LastLimits, now);
+        UsageChanged(new UsageInfo(20, "1 小时 59 分钟", 29, "2 天 23 小时", null, null, null, null, null, null));
+        Require(SessionDesk.FiveText.Text == "剩 60%" && SessionDesk.LimitsCard.Text.Contains("后重置"), "older report");
+        SessionDesk.ShowSaved(now.AddHours(3));
+        Require(SessionDesk.FiveText.Text == "—" && SessionDesk.WeekText.Text == "剩 70%" && SessionDesk.LimitsCard.Text.Contains("5 小时：已到重置时间"), "past reset");
+        // Numbers another workstation caused arrive from the server and win over what this one last saw, also when lower.
+        using (var item = JsonDocument.Parse("""{"k":"load","limits":{"five":[25.5,3600],"week":[31,-5],"age":120}}"""))
+        {
+            var found = SavedLimits.FromServer(item.RootElement, now);
+            Require(found is { Five: 25.5, Week: 31 } && found.At == now.AddMinutes(-2) && found.FiveReset == now.AddHours(1), "server numbers");
+            SessionDesk.SyncLimits(found!, DateTimeOffset.Now);
+        }
+        Require(SessionDesk.Synced && SessionDesk.FiveText.Text is "剩 74%" or "剩 75%" && SessionDesk.WeekText.Text == "—" && SessionDesk.LimitsCard.Text.Contains("各电脑同步"), "synced");
+        string shown = SessionDesk.FiveText.Text;
+        UsageChanged(new UsageInfo(45, "1 小时 0 分钟", 32, "2 天 23 小时", null, null, null, null, null, null));
+        Require(SessionDesk.FiveText.Text == shown, "own report while synced");
+        foreach (string none in new[] { "{}", """{"limits":null}""", """{"limits":{"five":["x",1],"age":-1}}""", """{"limits":{"five":[-4,null]}}""" })
+            using (var item = JsonDocument.Parse(none)) Require(SavedLimits.FromServer(item.RootElement, now) == null, "nothing from the server");
+        File.WriteAllText(SessionDesk.LimitsStore!, "broken");
+        SessionDesk.Bind("device-b/project-a", null, profile);
+        SessionDesk.Bind("device-a/project-a", null, profile);
+        Require(SessionDesk.LastLimits == null && SessionDesk.FiveText.Text == "—", "unreadable file");
+        UsageChanged(null);
+        meter.Restore(null, now);
+    }
+
     internal void CheckLayout()
     {
         SessionDesk.OpenSession = null;
@@ -506,6 +580,8 @@ public partial class MainWindow
         if (!SessionDesk.Preview.Text.Contains("--mcp-config")) throw new InvalidOperationException("tool command");
         SessionDesk.SetLink(null,null);
         if (SessionDesk.Preview.Text != "") throw new InvalidOperationException("expired command");
+        CheckSavedLimits(profile);
+        CheckAccess(profile);
         SessionDesk.ShowLimits(new UsageInfo(17, "3 小时 39 分钟", 3, "1 天 14 小时", 60, "240k / 1000k", 12.24, 3, 27, 17));
         DisplayStats("直连", new LiveStats(52, 4.1, 1084000, 4096000, 6710886, 39531315));
         Render("sessions", 1120, 805);

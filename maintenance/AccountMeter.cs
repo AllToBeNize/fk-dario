@@ -11,6 +11,9 @@ internal sealed partial class AccountMeter
         internal double? Used;
         internal string? Left;
         private DateTimeOffset? reset;
+        internal DateTimeOffset? Reset => reset;
+
+        internal void Restore(double? used, DateTimeOffset? end, DateTimeOffset now) => (Used, reset, Left) = (used, end, SavedLimits.Left(end, now));
 
         // Returns how much of the limit was used since the previous accepted value.
         internal double Take(double? value, string? left, bool counting, DateTimeOffset now)
@@ -33,6 +36,19 @@ internal sealed partial class AccountMeter
 
     // Usage while no conversation is open here belongs to none of them.
     internal void Pause() => counting = false;
+
+    // Starts from the numbers saved for this account, so an idle conversation cannot bring back older ones.
+    internal void Restore(SavedLimits? saved, DateTimeOffset now)
+    {
+        counting = false;
+        five.Restore(saved?.Five, saved?.FiveReset, now);
+        week.Restore(saved?.Week, saved?.WeekReset, now);
+    }
+
+    // After a reset an idle conversation repeats its old number without a time. The known time stays with it.
+    internal SavedLimits Saved(SavedLimits? before, DateTimeOffset now) => new(
+        five.Used, five.Reset ?? (five.Used == before?.Five ? before?.FiveReset : null),
+        week.Used, week.Reset ?? (week.Used == before?.Week ? before?.WeekReset : null), now);
 
     internal (double Five, double Week) Take(UsageInfo value, DateTimeOffset now)
     {

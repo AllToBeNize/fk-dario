@@ -24,13 +24,13 @@ public partial class MainWindow
         {
             while (true)
             {
-                // The management connection already delivers the same samples.
-                while (watching != null || busy) await Task.Delay(1000, closing.Token);
+                // The management connection already delivers the load, but not the account limits.
+                while (busy) await Task.Delay(1000, closing.Token);
                 bool seen = false;
                 try
                 {
                     seen = await LoadOnce(closing.Token);
-                    if (!seen && !refused) seen = await MonitorOnce(closing.Token);
+                    if (!seen && !refused && watching == null) seen = await MonitorOnce(closing.Token);
                 }
                 catch (SetupException ex) when (ex.Message.Contains("认证") || ex.Message.Contains("密码") || ex.Message.Contains("指纹"))
                 {
@@ -48,11 +48,19 @@ public partial class MainWindow
                     if (watching == null && !closing.IsCancellationRequested) ShowServerLoad();
                 }
                 wait = seen ? 5 : Math.Min(wait * 2, 300);
-                for (int i = 0; i < (watching != null ? 1 : wait) && !monitorSoon; i++) await Task.Delay(1000, closing.Token);
+                for (int i = 0; i < wait && !monitorSoon; i++) await Task.Delay(1000, closing.Token);
                 monitorSoon = false;
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    // A program that was replaced on the server keeps running as it was until its connection ends.
+    private CancellationTokenSource? loadStream;
+    private void RestartLoad()
+    {
+        monitorSoon = true;
+        loadStream?.Cancel();
     }
 
     private async Task<bool> LoadOnce(CancellationToken stop)
@@ -62,15 +70,21 @@ public partial class MainWindow
         ToolIdentity key;
         try { key = TerminalKey(false); }
         catch (SetupException) { return false; }
+        string? account = SessionDesk.LimitsStore;
         using (key)
         {
             try
             {
-                await Task.Run(() => ChatLink.Load(key, KnownHosts, (cpu, memory, disk, size, running) => Dispatcher.BeginInvoke(() =>
+                loadStream = source;
+                await Task.Run(() => ChatLink.Load(key, KnownHosts, (cpu, memory, disk, size, running, limits) => Dispatcher.BeginInvoke(() =>
                 {
                     if (source.IsCancellationRequested) return;
-                    if (watching != null) { source.Cancel(); return; }
-                    seen = monitored = true;
+                    // Another server was entered meanwhile; the next round asks that one.
+                    if (SessionDesk.LimitsStore != account) { source.Cancel(); return; }
+                    seen = true;
+                    if (limits != null) SessionDesk.SyncLimits(limits, DateTimeOffset.Now);
+                    monitored = watching == null;
+                    if (!monitored) return;
                     Vitals.Problem = "";
                     load = (cpu, memory, disk, size);
                     ShowLoad();
@@ -78,7 +92,8 @@ public partial class MainWindow
                     _ = MeasureDelay();
                 }), source.Token), stop);
             }
-            catch (Exception) when (seen || watching != null) { }
+            catch (Exception) when (seen || watching != null || source.IsCancellationRequested && !stop.IsCancellationRequested) { }
+            finally { loadStream = null; }
         }
         return seen;
     }

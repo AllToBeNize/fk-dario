@@ -127,7 +127,12 @@ public partial class SessionPanel : UserControl
         Model.ItemsSource = SessionChoice.Models;
         Effort.ItemsSource = SessionChoice.Levels;
         Mode.ItemsSource = SessionChoice.Modes;
-        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Top, limitsBody) { Text = "打开对话后显示账号用量。" };
+        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Top, limitsBody) { Text = NoLimits };
+        // Numbers that no conversation refreshes any more turn into saved ones, and expire at their reset.
+        var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        clock.Tick += (_, _) => { if (!Synced && DateTimeOffset.Now - LastLimits?.At > TimeSpan.FromSeconds(90)) ShowSaved(DateTimeOffset.Now); };
+        Loaded += (_, _) => clock.Start();
+        Unloaded += (_, _) => clock.Stop();
         RingsHost.Child = Rings;
         (FiveDot.Fill, WeekDot.Fill) = (LimitRings.Outer, LimitRings.Inner);
         Refresh();
@@ -142,11 +147,14 @@ public partial class SessionPanel : UserControl
         scope = null;
         EndRename();
         bool unreadable = false;
+        string? limitsBefore = LimitsStore;
+        LimitsStore = null;
         if (identity != null)
         {
             scope = SHA256.HashData(Encoding.UTF8.GetBytes("JustCode/CLI/v1/" + identity));
             directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "Shortcuts");
             store = Path.Combine(directory, Convert.ToHexString(scope) + ".dpapi");
+            LimitsStore = Path.Combine(directory, Convert.ToHexString(scope) + ".limits.dpapi");
             try
             {
                 if (File.Exists(store))
@@ -163,6 +171,13 @@ public partial class SessionPanel : UserControl
                 unreadable = true;
             }
         }
+        // Another server or account has its own limits.
+        if (LimitsStore != limitsBefore)
+        {
+            synced = null;
+            LastLimits = writtenLimits = LimitsStore == null ? null : SavedLimits.Load(LimitsStore, scope!);
+            ShowSaved(DateTimeOffset.Now);
+        }
         drafting = Picked != null;
         if (!drafting && book.Items.Count == 0) AddItem("会话 1", null);
         Refresh();
@@ -176,7 +191,51 @@ public partial class SessionPanel : UserControl
         Refresh();
     }
 
-    internal void ShowLimits(UsageInfo info)
+    private const string NoLimits = "收到第一条回复后显示账号用量。";
+    private SavedLimits? writtenLimits;
+    internal SavedLimits? LastLimits { get; private set; }
+    internal string? LimitsStore { get; private set; }
+
+    // Reports arrive every few seconds; the file follows when a number moved, otherwise once a minute.
+    internal void KeepLimits(SavedLimits value)
+    {
+        LastLimits = value;
+        if (LimitsStore == null || scope == null || writtenLimits is { } old && old.Five == value.Five && old.Week == value.Week &&
+            value.At - old.At < TimeSpan.FromMinutes(1)) return;
+        writtenLimits = value;
+        value.Store(LimitsStore, scope);
+    }
+
+    // While the server answers, its numbers count: they cover every workstation, this one included.
+    private DateTimeOffset? synced;
+    internal bool Synced => DateTimeOffset.Now - synced < TimeSpan.FromSeconds(20);
+
+    internal void SyncLimits(SavedLimits value, DateTimeOffset now)
+    {
+        synced = now;
+        KeepLimits(value);
+        ShowSaved(now);
+    }
+
+    internal void ShowSaved(DateTimeOffset now)
+    {
+        if (LastLimits is not { } saved)
+        {
+            PaintLimits(new UsageInfo(null, null, null, null, null, null, null, null, null, null), "收到第一条回复后显示。");
+            limitsCard.Text = NoLimits;
+            return;
+        }
+        var (five, week) = (saved.FiveDue(now), saved.WeekDue(now));
+        var at = saved.At.ToLocalTime();
+        PaintLimits(new UsageInfo(five ? null : saved.Five, SavedLimits.Left(saved.FiveReset, now), week ? null : saved.Week,
+            SavedLimits.Left(saved.WeekReset, now), null, null, null, null, null, null),
+            (Synced ? "各电脑同步 · 更新于 " : "上次更新于 ") + at.ToString(at.Date == now.ToLocalTime().Date ? "HH:mm" : "M月d日 HH:mm") +
+            (Synced ? "，以官方 /usage 为准" : "，收到新回复后刷新"), five, week);
+    }
+
+    internal void ShowLimits(UsageInfo info) => PaintLimits(info, $"更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准");
+
+    private void PaintLimits(UsageInfo info, string about, bool fiveDue = false, bool weekDue = false)
     {
         static void Show(TextBlock text, System.Windows.Shapes.Ellipse dot, double? used, Brush usual)
         {
@@ -187,11 +246,11 @@ public partial class SessionPanel : UserControl
         Show(FiveText, FiveDot, info.Five, LimitRings.Outer);
         Show(WeekText, WeekDot, info.Week, LimitRings.Inner);
         Rings.Set(info.Five, info.Week);
-        limitsBody.Show(info, $"更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准");
-        static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
+        limitsBody.Show(info, about, fiveDue, weekDue);
+        static string Line(string name, double? used, string? left, bool due) => due ? $"{name}：已到重置时间，待刷新" :
+            used == null ? $"{name}：官方暂未提供" :
             $"{name}：剩余 {LimitRings.Left(used):0.#}%" + (left == null ? "" : $"，约 {left}后重置");
-        limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
-            $"\n更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准";
+        limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft, fiveDue) + "\n" + Line("本周", info.Week, info.WeekLeft, weekDue) + "\n" + about;
     }
 
     // Reopens a conversation that has history. Selecting with the keyboard alone does not connect.

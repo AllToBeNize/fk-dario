@@ -169,7 +169,9 @@ public partial class MainWindow
             }
             EntryState.Text = $"已启用 · {DateTime.Now:HH:mm:ss} 核实";
             foreach (var live in lives) live.Pane?.RetryChat();
-            monitorSoon = joinSoon = true;
+            joinSoon = true;
+            if (state == "installed") RestartLoad();
+            else monitorSoon = true;
             EntryState.Foreground = State.Foreground = Green;
             State.Text = (state == "installed" ? "会话入口已更新，原文件已备份。" : "会话入口已是最新。") +
                 (ssh.AdapterKept ? "工具通道程序与预期不符，没有改动：对话仍会继续运行，但重新接回后要停止再打开一次，才能使用本机工具。" : "");

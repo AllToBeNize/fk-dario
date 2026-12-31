@@ -373,7 +373,7 @@
                         </StackPanel>
                         <StackPanel Grid.Row="1" Margin="0,0,0,18">
                             <TextBlock x:Name="HomeNote" Foreground="{DynamicResource CFFCD82}" FontSize="13" Margin="16,0,16,8" AutomationProperties.LiveSetting="Polite"
-                                       Text="首次使用请在设置中核对服务器指纹并授权工作机公钥。"/>
+                                       Text="首次使用请在设置中核对服务器指纹，用管理员账户连接一次。"/>
                             <Border x:Name="HomeProjectBar" Background="{DynamicResource C262928}" CornerRadius="14,14,0,0" Margin="14,0" Padding="12,3">
                                 <DockPanel>
                                     <TextBlock Text="此电脑" FontSize="13" VerticalAlignment="Center" Margin="4,0,12,0"/>
@@ -432,7 +432,7 @@
                                 <Button x:Name="PrepareCli" Click="PrepareTerminal" Content="终端公钥" Margin="0,0,0,6"/>
                             </WrapPanel>
                             <TextBlock x:Name="CliStatus" Foreground="{DynamicResource CA9CEFF}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                                Text="无需选择项目。首次使用需独立授权这台工作机的终端公钥。未连接工具时仅对话。"/>
+                                Text="首次使用时，在下方用管理员账户连接一次服务器，会自动授权这台电脑。"/>
                             <TextBox x:Name="CliPublic" IsReadOnly="True" Visibility="Collapsed" TextWrapping="Wrap" MaxHeight="108" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="终端授权资料"/>
                             <TextBlock x:Name="DayResult" Text="尚未验证" Foreground="{DynamicResource CB1BACA}" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="DailyRoute" Style="{StaticResource Hint}" TextWrapping="Wrap"
@@ -454,7 +454,7 @@
                                     <Button x:Name="ShowPublic" Click="PrepareKey" Content="准备专用公钥" Margin="0,0,8,6"/>
                                     <Button x:Name="StartTools" Click="StartToolLink" Content="连接工具通道" Margin="0,0,0,6" Background="{DynamicResource C28558B}"/>
                                 </WrapPanel>
-                                <TextBlock Style="{StaticResource Hint}" Text="本机生成公钥，需独立维护授权。回连后本地读取、修改、新建和命令由 Claude Code 的权限提示控制，JustCode 不再二次授权。"/>
+                                <TextBlock Style="{StaticResource Hint}" Text="公钥在管理员连接服务器时自动授权，这里的按钮只用于查看或手动处理。回连后本地读取、修改、新建和命令由 Claude Code 的权限提示控制，JustCode 不再二次授权。"/>
                                 <TextBox x:Name="PublicDetails" IsReadOnly="True" Visibility="Collapsed" TextWrapping="Wrap"
                                          MaxHeight="128" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="工具入口授权信息和公钥"/>
                             </StackPanel>

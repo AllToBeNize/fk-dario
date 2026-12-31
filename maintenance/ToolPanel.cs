@@ -38,7 +38,9 @@ public partial class MainWindow
     {
         // The endpoint is locked while a session runs, so its list must stay as it is.
         if (terminal != null) return;
+        string? before = SessionDesk.LimitsStore;
         BindSessions();
+        if (SessionDesk.LimitsStore != before) meter.Restore(SessionDesk.LastLimits, DateTimeOffset.Now);
         RefreshHome();
     }
 

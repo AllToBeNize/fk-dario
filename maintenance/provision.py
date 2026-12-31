@@ -530,9 +530,28 @@ def ordinary_account(user, create):
     if len(state) < 2 or state[:2] != [user, "L"]:
         raise Stop("工作账户须禁用口令，已有登录账户不会被改动。")
     no_sudo(user)
-    if any(os.path.lexists(home / ".ssh" / name) for name in ("authorized_keys", "authorized_keys2")):
+    if foreign_login(home):
         raise Stop("该账户已有 SSH 登录配置，请选择独立的工作账户。")
     return account
+
+
+# Logins this tool adds for a workstation. They reach one fixed program and nothing else.
+TERMINAL_LOGIN = re.compile(r'restrict,command="/usr/bin/python3 -I -B /usr/local/lib/justcode/terminal\.py '
+                            r'[0-9a-f]{32} jct_[0-9a-f]{24} /[\w./-]+" ssh-rsa [A-Za-z0-9+/=]+(?: .*)?')
+
+
+def foreign_login(home):
+    """Whether the account can be entered in any other way than through those."""
+    folder = home / ".ssh"
+    keys = folder / "authorized_keys"
+    if os.path.lexists(folder / "authorized_keys2"):
+        return True
+    if not os.path.lexists(keys):
+        return False
+    if folder.is_symlink() or keys.is_symlink() or not keys.is_file() or keys.stat().st_size > 262144:
+        return True
+    lines = [line.strip() for line in keys.read_text(errors="replace").splitlines()]
+    return any(line and not line.startswith("#") and not TERMINAL_LOGIN.fullmatch(line) for line in lines)
 
 
 def no_sudo(user):
@@ -850,6 +869,8 @@ def main(options):
                 raise Stop("已有配置任务在运行。请稍后重新检测。")
             if options.get("mode") == "foundation" and "foundation" in globals():
                 foundation(options)
+            elif options.get("mode") == "access" and "access" in globals():
+                access(options)
             else:
                 apply(options)
 
