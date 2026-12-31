@@ -180,7 +180,7 @@ public partial class SessionPanel : UserControl
     {
         static void Show(TextBlock text, System.Windows.Shapes.Ellipse dot, double? used, Brush usual)
         {
-            text.Text = used == null ? "—" : $"{used:F0}%";
+            text.Text = used == null ? "—" : $"剩 {LimitRings.Left(used):F0}%";
             text.Foreground = LimitRings.ColorOf(used, BoardParts.Text);
             dot.Fill = LimitRings.ColorOf(used, usual);
         }
@@ -189,7 +189,7 @@ public partial class SessionPanel : UserControl
         Rings.Set(info.Five, info.Week);
         limitsBody.Show(info, $"更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准");
         static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
-            $"{name}：已用 {used:0.#}%" + (left == null ? "" : $"，约 {left}后重置");
+            $"{name}：剩余 {LimitRings.Left(used):0.#}%" + (left == null ? "" : $"，约 {left}后重置");
         limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
             $"\n更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准";
     }

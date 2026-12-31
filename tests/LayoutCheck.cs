@@ -360,7 +360,7 @@ public partial class MainWindow
         homeGallery.Refresh();
         UsageChanged(new UsageInfo(23, "2 小时 13 分钟", 85, null, 35, "71k / 200k", 1.2, 7, 40, 51));
         await Task.Delay(100);
-        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.Rings.Five != 23 || SessionDesk.Rings.Week != 85 || SessionDesk.Limits.ActualHeight is < 44 or > 60 ||
+        if (SessionDesk.FiveText.Text != "剩 77%" || SessionDesk.Rings.Five != 77 || SessionDesk.Rings.Week != 15 || SessionDesk.Limits.ActualHeight is < 44 or > 60 ||
             Vitals.Visibility != Visibility.Visible || !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 51%"))
             throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.Rings.Week}, " +
                 $"{SessionDesk.Limits.ActualHeight}, {Vitals.Visibility}, {System.Windows.Automation.AutomationProperties.GetName(Vitals)}");
@@ -372,11 +372,11 @@ public partial class MainWindow
             System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = type });
         Hover(System.Windows.Input.Mouse.MouseEnterEvent);
         await Task.Delay(100);
-        if (!SessionDesk.LimitsCard.IsOpen || !SessionDesk.LimitsCard.Text.Contains("已用 23%，约 2 小时 13 分钟后重置")) throw new InvalidOperationException("limits hover");
+        if (!SessionDesk.LimitsCard.IsOpen || !SessionDesk.LimitsCard.Text.Contains("剩余 77%，约 2 小时 13 分钟后重置")) throw new InvalidOperationException("limits hover");
         Hover(System.Windows.Input.Mouse.MouseLeaveEvent);
         if (SessionDesk.LimitsCard.IsOpen) throw new InvalidOperationException("limits hover stays");
         UsageChanged(null);
-        if (Vitals.Visibility != Visibility.Collapsed || SessionDesk.FiveText.Text != "23%") throw new InvalidOperationException("stale load");
+        if (Vitals.Visibility != Visibility.Collapsed || SessionDesk.FiveText.Text != "剩 77%") throw new InvalidOperationException("stale load");
         HomeModel.SelectedIndex = 2;
         HomeMode.SelectedIndex = 1;
         await Task.Delay(50);

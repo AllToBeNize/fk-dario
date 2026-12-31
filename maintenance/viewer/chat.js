@@ -338,10 +338,11 @@ function createChat({post,findLinks,openLink,showTerminal,sendNow}){
   }
   function take(item){
     if(item.k==='reset'){
-      // Pictures that could not be fetched before the connection was up get another try.
-      for(const [id,data] of pictures) if(!data) pictures.delete(id);
       turns=[];results.clear();owner.clear();column.replaceChildren(slot,waiting,status);return;}
-    if(item.k==='live'){live=true;if(started) opening='';return;}
+    if(item.k==='live'){
+      // Pictures that could not be fetched before the connection was up get another try.
+      for(const [id,data] of pictures) if(!data){pictures.delete(id);turns.forEach(t=>{if(t.user?.t.includes(id)) touch(t);});}
+      live=true;if(started) opening='';return;}
     if(item.k==='cut'){
       turns=turns.filter(t=>{
         if(t.user && t.user.n>item.n){t.el.remove();return false;}
@@ -413,7 +414,14 @@ function createChat({post,findLinks,openLink,showTerminal,sendNow}){
   place();
   return {
     visible,
-    receive(items){for(const x of items) take(x);later();},
+    receive(items){
+      const again=items.some(x=>x.k==='reset'),below=again && !stick?root.scrollHeight-root.scrollTop:0;
+      for(const x of items) take(x);
+      if(!again){later();return;}
+      // Replaced within one frame, so the page is never seen empty.
+      clearTimeout(scheduled);render();
+      if(!stick) root.scrollTop=root.scrollHeight-below;
+    },
     // The terminal was only opened for one official page; the next message returns to the conversation.
     sent(text){if(borrowed && mode==='terminal'){mode='auto';place();}borrowed=false;if(!text.startsWith('/')){pending.push(text);stick=true;later();}},
     picture(id,data){pictures.set(id,data);if(data){turns.forEach(t=>{if(t.user?.t.includes(id)) touch(t);});later();}},

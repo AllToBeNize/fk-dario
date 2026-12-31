@@ -73,7 +73,7 @@ internal sealed class RuleBoard : DockPanel
     private readonly Border side;
     private readonly Button save, undo, again;
     private List<Target> targets = [];
-    private string current = "", account = "";
+    private string current = "all", account = "";
     private bool showing;
 
     internal RuleBoard(Func<string, string?, string, Task<RuleFile?>> ask)
@@ -120,12 +120,12 @@ internal sealed class RuleBoard : DockPanel
     internal Task Refresh(string accountName, IEnumerable<(string Folder, string Name)> projects)
     {
         // Another account has files of its own; nothing typed for one may end up in the other.
-        if (account != accountName) { open.Clear(); problems.Clear(); current = ""; }
+        if (account != accountName) { open.Clear(); problems.Clear(); current = "all"; }
         account = accountName;
-        targets = [new("", "账号", "这个服务器账号的所有对话都会读", "~/.claude/CLAUDE.md"),
-            new("all", "所有项目", "JustCode 里所有项目的对话都会读", "~/.claude/justcode/CLAUDE.md"),
+        targets = [new("all", "公共", "JustCode 里所有项目的对话都会读", "~/.claude/justcode/CLAUDE.md"),
+            new("", "个人", "这个服务器账号的所有对话都会读，包括不在 JustCode 里开的", "~/.claude/CLAUDE.md"),
             .. projects.Select(x => new Target(RuleFile.Key(x.Folder), x.Name, "只有这个项目里的对话会读，不会带到其他项目", "服务器上这个项目自己的 CLAUDE.md"))];
-        if (targets.All(x => x.Key != current)) current = "";
+        if (targets.All(x => x.Key != current)) current = "all";
         // Files changed elsewhere are read again; what is being typed stays.
         foreach (var (key, value) in open.ToArray()) if (value.Shown == value.Text) open.Remove(key);
         return Pick(current);
@@ -236,7 +236,7 @@ internal sealed class RuleBoard : DockPanel
         save.IsEnabled = undo.IsEnabled = changed && !working;
         again.IsEnabled = !working;
         note.Text = working ? x == null ? "正在读取…" : "正在和服务器同步…" : problems.TryGetValue(current, out var problem) ? problem :
-            "保存后，从下一条消息开始生效。有冲突时，项目的优先于所有项目的，所有项目的优先于账号的。不要在这里写密码。";
+            "保存后，从下一条消息开始生效。有冲突时，项目的优先于公共的，公共的优先于个人的。不要在这里写密码。";
         foreach (var item in list.Children.OfType<Button>())
             ((TextBlock)item.Content).Text = targets.First(t => t.Key == (string)item.Tag).Name + (open.TryGetValue((string)item.Tag, out var y) && y.Shown != y.Text ? "  · 未保存" : "");
     }
@@ -261,6 +261,8 @@ internal sealed class RuleBoard : DockPanel
         Require(one == RuleFile.Key(@"d:\one\") && one != two && one.Length == 32, "key");
         (string, string)[] projects = [(@"D:\One", "合成一"), (@"D:\Two", "合成二")];
         await board.Refresh("a", projects);
+        Require(board.current == "all" && board.list.Children.OfType<Button>().Select(x => ((TextBlock)x.Content).Text).SequenceEqual(["公共", "个人", "合成一", "合成二"]), "order");
+        await board.Pick("");
         Require(board.editor.Text == "甲\r\n乙" && !board.save.IsEnabled && board.hint.Visibility == Visibility.Collapsed, "account");
         board.Measure(new Size(1000, 760));
         board.Arrange(new Rect(0, 0, 1000, 760));
@@ -294,6 +296,7 @@ internal sealed class RuleBoard : DockPanel
         broken = false;
         files[one] = "另一个账号";
         await board.Refresh("b", projects);
+        await board.Pick("");
         Require(board.editor.Text == "丙", "other account starts clean");
         old = true;
         await board.Refresh("c", projects);

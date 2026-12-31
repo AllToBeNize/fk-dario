@@ -139,7 +139,7 @@ public partial class MainWindow
     {
         if (ct.IsCancellationRequested || !Serving(lease)) return new SearchAnswer(false, "Declined");
         var answer = await RuleTool.Run(request, folder, [.. SessionDesk.Projects], AskRule);
-        if (request.NewText != null && DailyTab.IsChecked == true) State.Text = answer.Ok ? $"Claude 已修改{request.Layer switch { "account" => "账号", "all" => "所有项目的", _ => "项目" }} rule。" : "rule 没有修改。";
+        if (request.NewText != null && DailyTab.IsChecked == true) State.Text = answer.Ok ? $"Claude 已修改{request.Layer switch { "account" => "个人", "all" => "公共", _ => "项目" }} rule。" : "rule 没有修改。";
         return answer;
     }
 }

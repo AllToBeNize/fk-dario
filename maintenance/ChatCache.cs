@@ -23,7 +23,10 @@ internal static class ChatCache
     internal static void Write(Guid id, IReadOnlyList<string> lines, string? root = null)
     {
         root ??= folder;
-        var data = Encoding.UTF8.GetBytes(string.Join('\n', lines));
+        // A long conversation keeps its newest part.
+        int from = lines.Count, size = 0;
+        while (from > 0 && (size += Encoding.UTF8.GetByteCount(lines[from - 1]) + 1) <= MaxBytes) from--;
+        var data = Encoding.UTF8.GetBytes(string.Join('\n', lines.Skip(from)));
         if (id == Guid.Empty || data.Length is 0 or > MaxBytes) return;
         lock (gate)
         {
@@ -54,6 +57,22 @@ internal static class ChatCache
         }
     }
 
+    // Where the part not shown yet starts in the history the server sent. -1 when what is shown is not simply its beginning.
+    internal static int Unseen(IReadOnlyList<string> shown, IReadOnlyList<string> sent)
+    {
+        if (shown.Count == 0) return 0;
+        for (int end = sent.Count - 1; end >= 0; end--)
+        {
+            if (sent[end] != shown[^1]) continue;
+            // The server may send less of the beginning than is shown, but not more.
+            if (end >= shown.Count) return -1;
+            int back = 1;
+            while (back <= end && sent[end - back] == shown[shown.Count - 1 - back]) back++;
+            return back > end ? end + 1 : -1;
+        }
+        return -1;
+    }
+
     internal static void Delete(Guid id, string? root = null)
     {
         lock (gate) try { File.Delete(Name(root ?? folder, id)); } catch { }
@@ -74,6 +93,9 @@ internal static class ChatCache
     {
         string root = Path.Combine(Path.GetTempPath(), "justcode-history-" + Guid.NewGuid().ToString("N"));
         var id = Guid.NewGuid();
+        if (Unseen([], ["a"]) != 0 || Unseen(["a", "b"], ["a", "b"]) != 2 || Unseen(["a", "b"], ["a", "b", "c"]) != 2 || Unseen(["a", "b", "c"], ["b", "c", "d"]) != 2 ||
+            Unseen(["b"], ["a", "b"]) != -1 || Unseen(["a", "x"], ["a", "b"]) != -1 || Unseen(["x", "b"], ["a", "b"]) != -1 || Unseen(["a"], []) != -1)
+            throw new InvalidOperationException("history overlap");
         try
         {
             Write(id, ["{\"k\":\"user\",\"t\":\"合成\"}", "{\"k\":\"text\"}"], root);
@@ -96,11 +118,33 @@ internal sealed partial class TerminalPane
     internal Func<Task<string>>? Pending { get; set; }
     internal bool HasHistory { get; private set; }
 
-    private void Keep(IReadOnlyList<string> items, bool fresh)
+    // History the server is still sending. Nothing changes on screen until it is complete.
+    private List<string>? arriving;
+
+    private void Keep(IEnumerable<string> items)
     {
-        if (fresh) kept.Clear();
-        kept.AddRange(items.Where(x => !x.StartsWith("{\"k\": \"live\"") && !x.StartsWith("{\"k\": \"ask")));
-        if (kept.Count > 900) kept.RemoveRange(0, kept.Count - 600);
+        kept.AddRange(items.Where(x => !IsLive(x) && !x.StartsWith("{\"k\": \"ask")));
+        // As much as the server sends again.
+        if (kept.Count > 2000) kept.RemoveRange(0, kept.Count - 1500);
+    }
+
+    private static bool IsLive(string line) => line.StartsWith("{\"k\": \"live\"");
+
+    // What the page still has to show, and whether it has to start over. Null while history is arriving.
+    private (List<string> Items, bool Reset)? Settle(IReadOnlyList<string> items, bool fresh)
+    {
+        if (fresh) arriving = [];
+        if (arriving == null) { Keep(items); return ([.. items], false); }
+        arriving.AddRange(items);
+        int end = arriving.FindIndex(IsLive);
+        if (end < 0) return null;
+        var sent = arriving;
+        arriving = null;
+        int from = ChatCache.Unseen(kept, sent.GetRange(0, end));
+        if (from < 0) kept.Clear();
+        var rest = sent.GetRange(Math.Max(0, from), sent.Count - Math.Max(0, from));
+        Keep(rest);
+        return (rest, from < 0);
     }
 
     private void SaveHistory()
@@ -120,6 +164,8 @@ internal sealed partial class TerminalPane
         var lines = await Task.Run(() => ChatCache.Read(id));
         if (lines.Length == 0 || closing) return;
         HasHistory = true;
+        kept.Clear();
+        kept.AddRange(lines);
         web.PostWebMessageAsJson("{\"chat\":[{\"k\":\"reset\"}," + string.Join(',', lines) + ",{\"k\":\"live\"}]}");
     }
 

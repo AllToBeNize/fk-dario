@@ -5,7 +5,8 @@ using System.Windows.Media;
 
 namespace JustCode;
 
-// Both account limits as one ring: the upper half is the 5 hours, the lower half the week. Each fills from left to right.
+// Both account limits as one ring: the upper half is the 5 hours, the lower half the week. Both show what is left:
+// full after a reset, empty when used up.
 internal sealed class LimitRings : FrameworkElement
 {
     internal static readonly Brush Outer = Theme.Of(143, 187, 255), Inner = Theme.Of(111, 143, 189), High = Theme.Of(240, 163, 94);
@@ -19,20 +20,23 @@ internal sealed class LimitRings : FrameworkElement
         VerticalAlignment = VerticalAlignment.Center;
     }
 
+    internal static double? Left(double? used) => used == null ? null : Math.Clamp(100 - used.Value, 0, 100);
+
     internal static Brush ColorOf(double? used, Brush usual) => used >= 80 ? High : usual;
 
+    // Takes the used share, as the official status reports it.
     internal void Set(double? five, double? week)
     {
         static int? Whole(double? used) => used == null ? null : (int)Math.Round(used.Value);
-        (Five, Week) = (Whole(five), Whole(week));
+        (Five, Week) = (Whole(Left(five)), Whole(Left(week)));
         InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext drawing)
     {
         // Degrees clockwise from the right-hand side. A small gap on both sides keeps the halves apart.
-        Draw(drawing, 192, 156, Five, ColorOf(Five, Outer));
-        Draw(drawing, 168, -156, Week, ColorOf(Week, Inner));
+        Draw(drawing, 192, 156, Five, ColorOf(100 - Five, Outer));
+        Draw(drawing, 168, -156, Week, ColorOf(100 - Week, Inner));
     }
 
     private void Draw(DrawingContext drawing, double start, double sweep, int? percent, Brush color)
@@ -85,7 +89,7 @@ internal sealed class LimitsDetails : StackPanel
         head.Children.Add(value);
         head.Children.Add(label);
         var bar = new ProgressBar { Height = 4, MinHeight = 4, Maximum = 100, Background = Theme.Of(60, 65, 63), Foreground = usual, BorderThickness = new Thickness(0), Focusable = false };
-        AutomationProperties.SetName(bar, name + "用量");
+        AutomationProperties.SetName(bar, name + "剩余");
         var reset = Words(12, BoardParts.Quiet);
         reset.Margin = new Thickness(0, 6, 0, 13);
         foreach (var part in new UIElement[] { head, bar, reset }) Children.Add(part);
@@ -96,9 +100,9 @@ internal sealed class LimitsDetails : StackPanel
     {
         static void Fill(Part part, double? used, string? left)
         {
-            part.Value.Text = used == null ? "—" : $"{used:0.#}%";
+            part.Value.Text = used == null ? "—" : $"剩余 {LimitRings.Left(used):0.#}%";
             part.Value.Foreground = LimitRings.ColorOf(used, BoardParts.Text);
-            part.Bar.Value = Math.Min(100, used ?? 0);
+            part.Bar.Value = LimitRings.Left(used) ?? 0;
             part.Bar.Foreground = LimitRings.ColorOf(used, part.Usual);
             part.Reset.Text = used == null ? "暂无数据" : left == null ? "官方未提供重置时间" : $"约 {left}后重置";
         }

@@ -135,12 +135,13 @@ internal sealed partial class TerminalPane
     private void ShowChat(IReadOnlyList<string> items, bool fresh)
     {
         if (closing || view.CoreWebView2 == null) return;
-        Keep(items, fresh);
+        if (Settle(items, fresh) is not { } next) return;
+        items = next.Items;
         HasHistory = true;
         if (items.FirstOrDefault(x => x.Length < 64 && x.Contains("\"live\"")) is { } live)
             ReportOld(ChatLink.Outdated(live));
         foreach (string line in items.Where(x => x.StartsWith("{\"k\": \"ask"))) ReadQuestions(line);
-        view.CoreWebView2.PostWebMessageAsJson("{\"chat\":[" + (fresh ? "{\"k\":\"reset\"}," : "") + string.Join(',', items) + "]}");
+        view.CoreWebView2.PostWebMessageAsJson("{\"chat\":[" + (next.Reset ? "{\"k\":\"reset\"}," : "") + string.Join(',', items) + "]}");
     }
 
     internal event Action? Behind;
