@@ -62,7 +62,8 @@ th,td{text-align:left;padding:8px 16px 8px 0;font-size:14px;border-bottom:1px so
 .spin{flex:none;width:12px;height:12px;border:2px solid var(--c4a504d,#4a504d);border-top-color:var(--c8fbbff,#8fbbff);border-radius:50%;animation:turn 1s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
 #chat .menu{position:fixed;z-index:5;min-width:150px;padding:5px;background:var(--c2a2d2c,#2a2d2c);border:1px solid var(--c454a48,#454a48);border-radius:10px;box-shadow:0 8px 24px #0008}
-#chat .pick{display:flex;min-width:0;padding:4px}#chat .menu.pick button{width:auto;padding:4px 11px;white-space:nowrap}
+#chat .pick{display:flex;min-width:0;padding:4px}#chat .menu.pick button{width:auto;padding:4px 11px;white-space:nowrap;position:relative}
+#chat .pick button+button{margin-left:11px}#chat .pick button+button::before{content:"";position:absolute;left:-6px;top:50%;height:14px;width:1px;margin-top:-7px;background:var(--ca9afac,#a9afac);opacity:.4;pointer-events:none}
 .quoted{margin:3px 0 5px;padding-left:10px;border-left:2px solid var(--c8fbbff,#8fbbff);color:var(--ca9afac,#a9afac);font-size:13px}
 #chat .menu button{display:block;width:100%;text-align:left;padding:5px 12px;border-radius:6px;font-size:13px}#chat .menu button:hover{background:var(--c3d4240,#3d4240)}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}.arrow{transition:none}}
