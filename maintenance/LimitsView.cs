@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace JustCode;
 
-// Both account limits as one mark: 5 hours outside, the week inside.
+// Both account limits as one ring: the upper half is the 5 hours, the lower half the week. Each fills from left to right.
 internal sealed class LimitRings : FrameworkElement
 {
     internal static readonly Brush Outer = Theme.Of(143, 187, 255), Inner = Theme.Of(111, 143, 189), High = Theme.Of(240, 163, 94);
@@ -30,26 +30,28 @@ internal sealed class LimitRings : FrameworkElement
 
     protected override void OnRender(DrawingContext drawing)
     {
-        Draw(drawing, 15.4, Five, ColorOf(Five, Outer));
-        Draw(drawing, 11.2, Week, ColorOf(Week, Inner));
+        // Degrees clockwise from the right-hand side. A small gap on both sides keeps the halves apart.
+        Draw(drawing, 192, 156, Five, ColorOf(Five, Outer));
+        Draw(drawing, 168, -156, Week, ColorOf(Week, Inner));
     }
 
-    private void Draw(DrawingContext drawing, double radius, int? percent, Brush color)
+    private void Draw(DrawingContext drawing, double start, double sweep, int? percent, Brush color)
     {
-        var center = new Point(Width / 2, Height / 2);
-        drawing.DrawEllipse(null, new Pen(track, 2.6), center, radius, radius);
-        if (percent is not > 0) return;
-        var pen = new Pen(color, 2.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        if (percent >= 100) { drawing.DrawEllipse(null, pen, center, radius, radius); return; }
-        double angle = percent.Value / 100.0 * 2 * Math.PI;
-        var arc = new StreamGeometry();
-        using (var path = arc.Open())
+        void Arc(double share, Brush brush)
         {
-            path.BeginFigure(new Point(center.X, center.Y - radius), false, false);
-            path.ArcTo(new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle)), new Size(radius, radius), 0, percent > 50, SweepDirection.Clockwise, true, false);
+            const double radius = 14.5;
+            Point At(double degrees) => new(Width / 2 + radius * Math.Cos(degrees * Math.PI / 180), Height / 2 + radius * Math.Sin(degrees * Math.PI / 180));
+            var arc = new StreamGeometry();
+            using (var path = arc.Open())
+            {
+                path.BeginFigure(At(start), false, false);
+                path.ArcTo(At(start + sweep * share), new Size(radius, radius), 0, false, sweep > 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true, false);
+            }
+            arc.Freeze();
+            drawing.DrawGeometry(null, new Pen(brush, 3.4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, arc);
         }
-        arc.Freeze();
-        drawing.DrawGeometry(null, pen, arc);
+        Arc(1, track);
+        if (percent is > 0) Arc(Math.Min(100, percent.Value) / 100.0, color);
     }
 }
 
