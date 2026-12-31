@@ -61,6 +61,16 @@ internal sealed class RuleBoard : DockPanel
         Background = Brushes.Transparent, Foreground = BoardParts.Text, CaretBrush = BoardParts.Text, BorderThickness = new Thickness(0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         VerticalContentAlignment = VerticalAlignment.Top
     };
+    // The shared field style centers its text. A page of text starts at the top left.
+    private static readonly ControlTemplate face = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate TargetType="TextBox" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Border Background="{TemplateBinding Background}">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+          </Border>
+        </ControlTemplate>
+        """);
+    private readonly TextBlock hint = BoardParts.Words("直接写规则本身，一行一条。例如：回答用简体中文。", 14, BoardParts.Quiet, margin: new Thickness(16, 10, 14, 0));
+    private readonly Border side;
     private readonly Button save, undo, again;
     private List<Target> targets = [];
     private string current = "", account = "";
@@ -69,7 +79,10 @@ internal sealed class RuleBoard : DockPanel
     internal RuleBoard(Func<string, string?, string, Task<RuleFile?>> ask)
     {
         this.ask = ask;
-        var side = BoardParts.Side(list);
+        side = BoardParts.Side(list);
+        editor.Template = face;
+        hint.IsHitTestVisible = false;
+        hint.VerticalAlignment = VerticalAlignment.Top;
         SetDock(side, Dock.Left);
         Children.Add(side);
         save = BoardParts.Action("保存", true, () => _ = Save());
@@ -82,7 +95,10 @@ internal sealed class RuleBoard : DockPanel
         var top = new Border { BorderBrush = BoardParts.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = head };
         SetDock(top, Dock.Top);
         card.Children.Add(top);
-        card.Children.Add(editor);
+        var paper = new Grid();
+        paper.Children.Add(editor);
+        paper.Children.Add(hint);
+        card.Children.Add(paper);
         var page = new DockPanel { MaxWidth = 860, Margin = new Thickness(32, 26, 32, 24) };
         foreach (var part in new[] { title, about }) { SetDock(part, Dock.Top); page.Children.Add(part); }
         SetDock(note, Dock.Bottom);
@@ -97,6 +113,9 @@ internal sealed class RuleBoard : DockPanel
             Mark();
         };
     }
+
+    // As wide as the list of conversations, so nothing jumps when changing pages.
+    internal double ListWidth { set => side.Width = value; }
 
     internal Task Refresh(string accountName, IEnumerable<(string Folder, string Name)> projects)
     {
@@ -213,6 +232,7 @@ internal sealed class RuleBoard : DockPanel
     {
         bool working = busy.Contains(current), changed = open.TryGetValue(current, out var x) && x.Shown != x.Text;
         editor.IsEnabled = x != null;
+        hint.Visibility = x is { Text.Length: 0 } ? Visibility.Visible : Visibility.Collapsed;
         save.IsEnabled = undo.IsEnabled = changed && !working;
         again.IsEnabled = !working;
         note.Text = working ? x == null ? "正在读取…" : "正在和服务器同步…" : problems.TryGetValue(current, out var problem) ? problem :
@@ -241,13 +261,18 @@ internal sealed class RuleBoard : DockPanel
         Require(one == RuleFile.Key(@"d:\one\") && one != two && one.Length == 32, "key");
         (string, string)[] projects = [(@"D:\One", "合成一"), (@"D:\Two", "合成二")];
         await board.Refresh("a", projects);
-        Require(board.editor.Text == "甲\r\n乙" && !board.save.IsEnabled, "account");
+        Require(board.editor.Text == "甲\r\n乙" && !board.save.IsEnabled && board.hint.Visibility == Visibility.Collapsed, "account");
+        board.Measure(new Size(1000, 760));
+        board.Arrange(new Rect(0, 0, 1000, 760));
+        board.UpdateLayout();
+        var first = board.editor.GetRectFromCharacterIndex(0);
+        Require(board.editor.ActualHeight > 300 && first.Top is >= 0 and < 30 && first.Left is >= 0 and < 30, $"text starts at the top left {first} {board.editor.ActualHeight}");
         await board.Pick(one);
         board.editor.Text = "只给一";
         await board.Save();
         Require(files[one] == "只给一" && !files.ContainsKey(two) && files[""] == "甲\n乙" && !board.save.IsEnabled, "only its own file");
         await board.Pick(two);
-        Require(board.editor.Text == "", "no crossing");
+        Require(board.editor.Text == "" && board.hint.Visibility == Visibility.Visible, "no crossing");
         await board.Pick("all");
         board.editor.Text = "共用";
         await board.Save();

@@ -169,6 +169,7 @@ public partial class MainWindow
         {
             if (rulePage != null && Board.Child == rulePage) return;
             Board.Child = rulePage ??= new RuleBoard(AskRule);
+            rulePage.ListWidth = SessionDesk.Width;
             _ = rulePage.Refresh($"{DayUser.Text}@{DayHost.Text}:{DayPort.Text}", SessionDesk.Projects);
         }
         else if (SkillTab.IsChecked == true)
@@ -203,8 +204,8 @@ public partial class MainWindow
         }
     }
 
-    // "Workstation, read only" says nothing in a conversation. Trouble with the connection still shows.
-    private void ShowState() => StatusName.Visibility = DailyTab.IsChecked == true && StatusName.Text.StartsWith("工作机") ? Visibility.Collapsed : Visibility.Visible;
+    // "Workstation, read only" or "not connected" of the maintenance login says nothing on these pages. Trouble with the connection still shows.
+    private void ShowState() => StatusName.Visibility = DailyTab.IsChecked == true && StatusName.Text.StartsWith("工作机") || BoardOpen && StatusName.Foreground == Muted ? Visibility.Collapsed : Visibility.Visible;
 }
 
 internal sealed partial class TerminalPane
