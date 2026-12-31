@@ -22,7 +22,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SessionDesk.OpenSession = resume => _ = StartSessionAsync(resume);
-        ((FrameworkElement)Content).SizeChanged += (_, e) => Vitals.ShowCapacities(e.NewSize.Width >= 1010);
+        ((FrameworkElement)Content).SizeChanged += (_, e) => { Vitals.ShowCapacities(e.NewSize.Width >= 1010); ShowHead(); };
+        SessionDesk.SizeChanged += (_, _) => ShowHead();
         Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         BuildList();
         RefreshLogin();
@@ -137,10 +138,9 @@ public partial class MainWindow : Window
         observedPin != null && observedPin != fingerprint
         ? throw new SetupException("指纹与本次 SSH 测试结果不符，连接已停止。")
         : VpsSession.CheckHost(host, port, fingerprint, () => Dispatcher.Invoke(() =>
-            MessageBox.Show(this,
-                $"首次连接  {host}  /  {port}\n\n{fingerprint}\n\n请在服务商的 VPS 控制台核对主机公钥指纹。\n仅在确认完全一致后选择“是”。",
-                "验证 SSH 主机", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
-            == MessageBoxResult.Yes), KnownHosts);
+            Floating.Ask(this,
+                $"首次连接  {host}  /  {port}\n\n{fingerprint}\n\n请在服务商的 VPS 控制台核对主机公钥指纹。\n仅在确认完全一致后继续。",
+                "验证 SSH 主机", "完全一致，继续")), KnownHosts);
 
     private void ShowProbe(JsonElement data, string host)
     {

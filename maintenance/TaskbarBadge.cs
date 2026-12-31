@@ -32,7 +32,9 @@ public partial class MainWindow
         var state = live.Pane!.Activity;
         if (state is not (SessionActivity.Idle or SessionActivity.Waiting) || !live.Pane.HasSubmitted) return;
         await Task.Delay(1500);
-        if (!lives.Contains(live) || live.Pane.Activity != state || Watching(live) || !unread.Add(live.Id)) return;
+        if (!lives.Contains(live) || live.Pane.Activity != state) return;
+        SessionDesk.Bump(live.Id);
+        if (Watching(live) || !unread.Add(live.Id)) return;
         ShowLive();
         if (!IsActive) Flash();
     }

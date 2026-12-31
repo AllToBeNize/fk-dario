@@ -12,6 +12,7 @@ import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD, NEW = b"justcode-terminal-v1", b"justcode-terminal-v2"
+NEWEST = b"justcode-terminal-v3"
 
 
 class Server(paramiko.ServerInterface):
@@ -73,7 +74,10 @@ def main():
 
         def end(channel, status):
             channel.send_exit_status(status)
-            channel.close()
+            try:
+                channel.close()
+            except (EOFError, OSError):
+                pass  # The client may leave as soon as it has the exit status. It checks its own results.
 
         try:
             # An older entry rejects the new command without a word, and the client falls back once.
@@ -100,6 +104,16 @@ def main():
             transport, channel, _, _ = begin("attached")
             channel.sendall(b"x")
             transport.close()
+            for old, shown in ((False, b"ruled"), (True, b"plain")):
+                _, server = accept()
+                channel, reader = command(server, NEWEST)
+                if old:
+                    end(channel, 1)
+                    channel, reader = command(server, NEW)
+                channel.sendall((NEW if old else NEWEST) + b"\n")
+                assert json.loads(reader.readline()).get("rules") == (None if old else "合成规则")
+                channel.sendall(b'{"state": "started"}\n' + shown)
+                end(channel, 0)
             _, channel, _, request = begin("stopped")
             assert set(request) == {"project", "stop"}
             end(channel, 0)

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -57,6 +58,9 @@ internal sealed class TerminalLink
     internal bool Attached { get; private set; }
     // Another window took it over.
     internal bool Taken { get; private set; }
+
+    // The server entry was too old to take the rules along the last time.
+    internal static bool RulesLeft { get; private set; }
 
     internal bool Stop() => Lasting && input.Writer.TryWrite("{\"stop\":true}");
 
@@ -159,7 +163,17 @@ internal sealed class TerminalLink
         using var auth = new PrivateKeyAuthenticationMethod(identity.User, identity.Signer());
         using var ssh = Client(identity, auth);
         await Open(ssh, identity, known, ct, stop);
-        var line = await Begin(ssh, "justcode-terminal-v2", request, true, ct);
+        // Rules need the newest entry. An older one still opens the conversation, without them.
+        bool ruled = JsonNode.Parse(request) is JsonObject { } whole && whole.ContainsKey("rules");
+        var line = ruled ? await Begin(ssh, "justcode-terminal-v3", request, true, ct) : null;
+        if (ruled)
+        {
+            RulesLeft = line == null;
+            var plain = JsonNode.Parse(request)!.AsObject();
+            plain.Remove("rules");
+            request = plain.ToJsonString();
+        }
+        line ??= await Begin(ssh, "justcode-terminal-v2", request, true, ct);
         bool lasting = line != null;
         line ??= await Begin(ssh, "justcode-terminal-v1", request, false, ct) ?? throw new IOException();
         using var command = line.Command;

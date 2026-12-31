@@ -23,7 +23,9 @@ internal sealed partial class VpsSession
          // With lasting conversations, before the suggestions were switched on for certain.
          "dc1c2852773f2d407d5bfd6bd1b5d388c5797265916a38f519a8ca25db00ec7b",
          // Before a conversation could be deleted.
-         "dd3f036743ef58698d4b7494c3a49d4656a8e0ca35a06065c1666580685998f6"];
+         "dd3f036743ef58698d4b7494c3a49d4656a8e0ca35a06065c1666580685998f6",
+         // Before rules and the list of skills.
+         "1e1c901b87a9faa21c670b9bf785d5eef1358ca8fb4e26112ddea398838039a6"];
     // The tool adapter before it could reconnect, with either kind of line ending.
     private static readonly string[] KnownAdapters =
         ["168c3f3e51b991e3f64b1e0fca937822aa15177f208f08ce7887c4fe7a2fa262", "4487eb3bc77c36a5767fc216d67e985a1022a13c6512aab3533e7f6c821e5248"];
@@ -132,7 +134,8 @@ public partial class MainWindow
             {
                 if (!Floating.Ask(this, $"将在 {Host.Text} 更新会话入口：\n\n" +
                     "• 对话会留在服务器上继续运行，关闭或重启客户端不会中断\n" +
-                    "• 可以右键彻底删除对话\n" +
+                    "• 可以彻底删除对话\n" +
+                    "• 新对话会带上你写的 rule，可以查看已安装的 skill\n" +
                     "• 顶部显示 CPU、内存和磁盘的具体数值\n" +
                     "• 重新打开客户端后，对话会自动接回，也能继续使用这台电脑上的工具\n\n" +
                     "更新的是服务器上 JustCode 自己的几个程序（/usr/local/lib/justcode 和工具通道的 link.py），原文件会保留备份。不改 SSH、账户或 Claude 登录。\n\n" +

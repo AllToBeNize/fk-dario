@@ -12,7 +12,7 @@ namespace JustCode;
 // Follows the official transcript of the open conversation over the terminal's own SSH connection. Read-only.
 internal static class ChatLink
 {
-    internal const int Version = 6;
+    internal const int Version = 7;
 
     internal static bool Outdated(string line)
     {
@@ -85,7 +85,7 @@ internal sealed partial class TerminalPane
 {
     private readonly Button upgrade = new()
     {
-        Content = "更新会话入口", Visibility = Visibility.Collapsed, Margin = new Thickness(6), Padding = new Thickness(10, 4, 10, 4),
+        Content = "更新会话入口", Visibility = Visibility.Collapsed, FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4),
         ToolTip = "服务器上的会话入口比客户端旧，更新后才有完整功能"
     };
     private TaskCompletionSource? chatRetry;
@@ -204,7 +204,7 @@ internal sealed partial class TerminalPane
     }
 
     // Lives in the title row, so it never covers the conversation.
-    private readonly Button swap = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(6), Padding = new Thickness(10, 4, 10, 4), ToolTip = "在对话界面和官方终端之间切换" };
+    private readonly Button swap = new() { Visibility = Visibility.Collapsed, FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4), ToolTip = "在对话界面和官方终端之间切换" };
 
     private void ShowView(string? shown)
     {

@@ -99,7 +99,7 @@ public partial class MainWindow
         bool tools = toolStop != null;
         bool managing = !busy && !desktop;
         Rail.IsEnabled = !busy;
-        FooterBar.Visibility = daily && !HasPendingRequest ? Visibility.Collapsed : Visibility.Visible;
+        FooterBar.Visibility = (daily || BoardOpen) && !HasPendingRequest ? Visibility.Collapsed : Visibility.Visible;
         DailyPage.IsEnabled = !busy;
         DailySettings.IsEnabled = !busy;
         DayEndpoint.IsEnabled = !tools && terminal == null;
@@ -113,8 +113,8 @@ public partial class MainWindow
         Back.Visibility = !daily && HasProbe ? Visibility.Visible : Visibility.Collapsed;
         Back.IsEnabled = managing;
         Primary.IsEnabled = daily ? !busy && !tools : managing;
-        Primary.IsDefault = !daily && !HasProbe && managing;
-        Primary.Visibility = daily || desktop || (HasProbe && NetworkTab.IsChecked == true)
+        Primary.IsDefault = !daily && !BoardOpen && !HasProbe && managing;
+        Primary.Visibility = daily || BoardOpen || desktop || (HasProbe && NetworkTab.IsChecked == true)
             ? Visibility.Collapsed : Visibility.Visible;
         DesktopReturn.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
         ReviewPending.Visibility = HasPendingRequest ? Visibility.Visible : Visibility.Collapsed;
@@ -164,7 +164,9 @@ public partial class MainWindow
         foreach (var item in sleeping) item.Pane.Visibility = item.Pane == ShownPane ? Visibility.Visible : Visibility.Collapsed;
         if (terminalVisible && IsActive && Current is { } opened && unread.Remove(opened.Id)) ShowLive();
         TerminalHost.Visibility = terminalVisible ? Visibility.Visible : Visibility.Hidden;
-        Body.Visibility = terminalVisible ? Visibility.Collapsed : Visibility.Visible;
+        Body.Visibility = terminalVisible || BoardOpen ? Visibility.Collapsed : Visibility.Visible;
+        ShowBoard();
+        ShowHead();
         if (terminalVisible) Dispatcher.BeginInvoke(new Action(() => ShownPane?.FocusComposer()));
         ConnectPage.Visibility = !daily && !connected ? Visibility.Visible : Visibility.Collapsed;
         ConfigurePage.Visibility = !daily && connected ? Visibility.Visible : Visibility.Collapsed;

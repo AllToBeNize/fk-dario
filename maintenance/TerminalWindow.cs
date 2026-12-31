@@ -271,11 +271,11 @@ internal sealed partial class TerminalPane : UserControl
     private readonly WebView2 view = new() { AllowExternalDrop = false, DefaultBackgroundColor = System.Drawing.Color.FromArgb(24, 26, 25) };
     private readonly TextBlock status = new()
     {
-        Foreground = Theme.Of(236, 238, 237), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(10, 5, 10, 5), FontSize = 13
+        Foreground = Theme.Of(236, 238, 237), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        FontSize = 14.5, FontWeight = FontWeights.SemiBold
     };
     private readonly Button review = new() { Content = "处理文件请求", Visibility = Visibility.Collapsed,
-        Margin = new Thickness(6), Padding = new Thickness(10, 4, 10, 4) };
+        FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
     private readonly TextBox input = new()
     {
         AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70, MaxHeight = 240,
@@ -568,22 +568,16 @@ internal sealed partial class TerminalPane : UserControl
         Background = Theme.Of(24, 26, 25);
         var panel = new DockPanel();
         review.Click += (_, e) => Review?.Invoke(this, e);
-        var bar = new DockPanel();
-        DockPanel.SetDock(review, Dock.Right);
-        bar.Children.Add(review);
-        DockPanel.SetDock(upgrade, Dock.Right);
-        upgrade.Click += (_, _) => Upgrade?.Invoke(this);
-        bar.Children.Add(upgrade);
-        DockPanel.SetDock(swap, Dock.Right);
-        swap.Click += (_, _) => view.CoreWebView2?.PostWebMessageAsJson("{\"swap\":true}");
-        bar.Children.Add(swap);
-        bar.Children.Add(status);
-        var top = new Border
+        foreach (var button in new[] { review, upgrade, swap })
         {
-            Background = Theme.Of(24, 26, 25), BorderBrush = Theme.Of(52, 56, 55),
-            BorderThickness = new Thickness(0, 0, 0, 1), Child = bar
-        };
-        DockPanel.SetDock(top, Dock.Top);
+            DockPanel.SetDock(button, Dock.Right);
+            button.VerticalAlignment = VerticalAlignment.Center;
+            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
+            Head.Children.Add(button);
+        }
+        upgrade.Click += (_, _) => Upgrade?.Invoke(this);
+        swap.Click += (_, _) => view.CoreWebView2?.PostWebMessageAsJson("{\"swap\":true}");
+        Head.Children.Add(status);
         input.TextChanged += (_, _) =>
         {
             placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -633,12 +627,11 @@ internal sealed partial class TerminalPane : UserControl
         inputStack.Children.Add(tray);
         var composer = new Border
         {
-            Background = Theme.Of(51, 54, 53), CornerRadius = new CornerRadius(20),
-            Padding = new Thickness(10, 7, 8, 8), Margin = new Thickness(20, 8, 20, 16), MaxWidth = 800,
+            Background = Theme.Of(42, 45, 44), BorderBrush = Theme.Of(69, 74, 72), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20),
+            Padding = new Thickness(11, 9, 9, 9), Margin = new Thickness(20, 8, 20, 18), MaxWidth = 800,
             Child = inputStack
         };
         DockPanel.SetDock(composer, Dock.Bottom);
-        panel.Children.Add(top);
         panel.Children.Add(composer);
         panel.Children.Add(view);
         Content = panel;

@@ -29,6 +29,9 @@ def check(value):
 
 
 def launch(request, project, device, executable):
+    # The user's own standing instructions, for the official flag that appends them. One argument, never a command.
+    rules = request.pop("rules") if "rules" in request else False
+    check(rules is False or isinstance(rules, str) and rules and rules[0] != "-" and "\0" not in rules and len(rules.encode("utf-8")) <= 100000)
     check(set(request) == {"project", "id", "resume", "model", "effort", "mode", "link"})
     check(re.fullmatch("[0-9a-f]{32}", project) and request["project"] == project)
     check(re.fullmatch("jct_[0-9a-f]{24}", device))
@@ -39,6 +42,8 @@ def launch(request, project, device, executable):
             "--permission-mode", "bypassPermissions" if allpass else ("plan" if request["mode"] == "plan" else "default"),
             # Only the question dialog. It reaches no files, commands or network; the workstation tools come over MCP.
             "--tools", "AskUserQuestion", "--strict-mcp-config"]
+    if rules:
+        argv.extend(["--append-system-prompt", rules])
     settings, ask = {}, os.path.join(os.path.dirname(STATUS), "ask.py")
     if os.path.isfile(STATUS):
         settings["statusLine"] = {"type": "command", "command": "/usr/bin/python3 -I -B " + shlex.quote(STATUS), "refreshInterval": 5}
@@ -476,13 +481,15 @@ def relay(link):
             link.sendall(data)
 
 
-def lasting(project, device, executable):
+def lasting(project, device, executable, command="justcode-terminal-v2"):
     check(os.geteuid() != 0 and os.path.isabs(executable) and os.access(executable, os.X_OK))
     # An older entry ends without this line, which tells the client to use the older command.
-    send(1, b"justcode-terminal-v2\n")
+    send(1, command.encode() + b"\n")
     signal.alarm(25)
-    raw = sys.stdin.buffer.raw.readline(1025)
-    check(raw.endswith(b"\n") and len(raw) <= 1024)
+    # Only the newer command carries rules, so only it may be long.
+    limit = 262144 if command == "justcode-terminal-v3" else 1024
+    raw = sys.stdin.buffer.raw.readline(limit + 1)
+    check(raw.endswith(b"\n") and len(raw) <= limit)
     request = json.loads(raw)
     if set(request) == {"project", "stop"}:
         check(request["project"] == project and str(uuid.UUID(request["stop"])) == request["stop"])
@@ -583,8 +590,8 @@ if __name__ == "__main__":
         # Read-only view of the same conversation, for the same authorized key.
         if os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-chat-v1" and os.path.isfile(CHAT):
             os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", "-B", CHAT, sys.argv[1]])
-        if os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-terminal-v2":
-            sys.exit(lasting(*sys.argv[1:]))
+        if os.environ.get("SSH_ORIGINAL_COMMAND") in ("justcode-terminal-v2", "justcode-terminal-v3"):
+            sys.exit(lasting(*sys.argv[1:4], os.environ["SSH_ORIGINAL_COMMAND"]))
         serve(*sys.argv[1:])
     except Exception:
         sys.exit(1)

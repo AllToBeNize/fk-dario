@@ -1,7 +1,7 @@
 """View of one official transcript, and the user's own answers to questions Claude asks in it.
 
 Started by terminal.py for the same authorized key. Follows only the requested session of this account,
-writes nothing, and never reads credentials or settings."""
+writes nothing, and never reads credentials. Of the settings it reads which plugins are on."""
 import collections
 import glob
 import json
@@ -15,7 +15,7 @@ import struct
 import sys
 import uuid
 
-VERSION = 6
+VERSION = 7
 HISTORY = 1500
 LINE = 24 * 1024 * 1024
 
@@ -262,12 +262,68 @@ def load(write, ended, project=""):
             return
 
 
+def header(path):
+    """The few plain values at the top of a SKILL.md. Its instructions are not read out."""
+    with open(path, encoding="utf-8", errors="replace") as source:
+        lines = source.read(65536).splitlines()
+    values, key = {}, None
+    if not lines or lines[0].strip() != "---":
+        return values
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        found = re.match(r"([A-Za-z_-]+):\s*(.*)$", line)
+        if found:
+            key, value = found.group(1), found.group(2).strip()
+            values[key] = "" if re.fullmatch(r"[>|][+-]?", value) else value
+        elif key and line[:1].isspace() and line.strip():
+            values[key] = (values[key] + " " + line.strip()).strip()
+    return {k: v[1:-1] if len(v) > 1 and v[0] == v[-1] and v[0] in "'\"" else v for k, v in values.items()}
+
+
+def skills(home):
+    """Skills of this account the user can type: its own, those synced from claude.ai, and those of plugins that are on."""
+    root = os.path.join(home, ".claude")
+
+    def read(name):
+        try:
+            with open(os.path.join(root, name), encoding="utf-8") as source:
+                data = json.load(source)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+    places = [("个人", os.path.join(root, "skills"), ""), ("claude.ai 同步", os.path.join(root, "skills", "synced"), "")]
+    enabled, plugins = read("settings.json").get("enabledPlugins"), read("plugins/installed_plugins.json").get("plugins")
+    for name, installed in (plugins.items() if isinstance(plugins, dict) else ()):
+        if isinstance(enabled, dict) and enabled.get(name) is False:
+            continue
+        for item in installed if isinstance(installed, list) else [installed]:
+            if isinstance(item, dict) and isinstance(item.get("installPath"), str):
+                short = name.split("@")[0]
+                places.append(("插件 " + short[:60], os.path.join(item["installPath"], "skills"), short + ":"))
+    found = {}
+    for source, folder, prefix in places:
+        for path in sorted(glob.glob(os.path.join(glob.escape(folder), "*", "SKILL.md"))):
+            try:
+                values = header(path)
+            except OSError:
+                continue
+            if values.get("user-invocable", "").lower() == "false":
+                continue
+            name = values.get("name", "")
+            if not re.fullmatch(r"[\w.-]{1,64}", name):
+                name = os.path.basename(os.path.dirname(path))
+            found.setdefault(prefix + name, {"name": prefix + name, "about": values.get("description", "")[:500], "source": source,
+                                             "manual": values.get("disable-model-invocation", "").lower() == "true"})
+    return list(found.values())[:300]
+
+
 def main(project):
     check(os.geteuid() != 0 and os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-chat-v1")
     raw = sys.stdin.buffer.readline(262144)
     check(raw.endswith(b"\n"))
     request = json.loads(raw)
-    check(request.pop("project") == project and set(request) in ({"id"}, {"id", "picture"}, {"id", "answer"}, {"load"}))
+    check(request.pop("project") == project and set(request) in ({"id"}, {"id", "picture"}, {"id", "answer"}, {"load"}, {"skills"}))
     if "id" in request:
         check(str(uuid.UUID(request["id"])) == request["id"])
 
@@ -279,7 +335,9 @@ def main(project):
         # The client never sends more input, so readable means the connection has closed.
         return bool(select.select([0], [], [], wait)[0])
 
-    if "load" in request:
+    if "skills" in request:
+        write({"k": "skills", "items": skills(os.environ["HOME"])})
+    elif "load" in request:
         load(write, ended, project)
     elif "answer" in request:
         answer = request["answer"]

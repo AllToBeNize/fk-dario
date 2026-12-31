@@ -41,6 +41,19 @@
             <Setter Property="Padding" Value="4,1"/>
             <Setter Property="Margin" Value="2,0,0,0"/>
         </Style>
+        <!-- For a button inside a row that already lights up as a whole. -->
+        <Style x:Key="Plain" TargetType="Button" BasedOn="{StaticResource Icon}">
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource CA7D6FF}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Height" Value="34"/>
             <Setter Property="Foreground" Value="{DynamicResource CECEEED}"/>
@@ -218,12 +231,11 @@
                                                     <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.4" Data="M12,3 H5 Q3,3 3,5 V19 Q3,21 5,21 H19 Q21,21 21,19 V12 M9,15 V12 L18,3 21,6 12,15 Z"/>
                                                 </Button>
                                                 <TextBlock x:Name="Title" Text="{Binding Name.Heading}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource CECEEED}" Margin="10,3,0,3"/>
-                                                <Button x:Name="FoldRecent" Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Left" Margin="0" Padding="9,2" Visibility="Collapsed"
+                                                <Button x:Name="FoldRecent" Style="{StaticResource Plain}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Left" Margin="0" Padding="9,2" Visibility="Collapsed"
                                                         ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Heading}">
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock Text="{Binding Name.Heading}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource CECEEED}"/>
                                                         <Path x:Name="RecentArrow" Width="8" Height="8" Data="M1,2.5 L4,5.5 7,2.5" Stroke="{DynamicResource CA9AFAC}" StrokeThickness="1.4" Margin="6,0,0,0" RenderTransformOrigin=".5,.5" VerticalAlignment="Center"/>
-                                                        <TextBlock Text="{Binding Name.Summary}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="8,0,0,0"/>
                                                     </StackPanel>
                                                 </Button>
                                             </DockPanel>
@@ -235,12 +247,11 @@
                                                             <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.4" Data="M12,3 H5 Q3,3 3,5 V19 Q3,21 5,21 H19 Q21,21 21,19 V12 M9,15 V12 L18,3 21,6 12,15 Z"/>
                                                         </Button>
                                                     </StackPanel>
-                                                    <Button Uid="Project" Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Stretch" Margin="0" Padding="9,4" MinHeight="30"
+                                                    <Button Uid="Project" Style="{StaticResource Plain}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Stretch" Margin="0" Padding="9,4" MinHeight="30"
                                                             ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Name}" AutomationProperties.HelpText="{Binding Name.Hint}">
                                                         <DockPanel>
                                                             <Path x:Name="FolderIcon" DockPanel.Dock="Left" Width="15" Height="13" Stretch="Fill" Data="M1,11 V2 Q1,1 2,1 H5.5 L7,3 H13 Q14,3 14,4 V5.5 M1,11 L3,5.5 H15.5 L13.5,11.5 H1.5 Z" Stroke="{DynamicResource CC3C9C6}" StrokeThickness="1.3" StrokeLineJoin="Round" Margin="0,0,9,0" VerticalAlignment="Center"/>
                                                             <Ellipse x:Name="Active" DockPanel.Dock="Right" Width="6" Height="6" Fill="{DynamicResource C8FBBFF}" Margin="6,0,2,0" Visibility="Collapsed"/>
-                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Name.Summary}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0,0,0"/>
                                                             <TextBlock Text="{Binding Name.Name}" Foreground="{DynamicResource CECEEED}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                                         </DockPanel>
                                                     </Button>
@@ -298,7 +309,7 @@
             </ListBox.GroupStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <DockPanel>
+                    <DockPanel MinHeight="26">
                         <Button x:Name="MoreActs" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="⋯" Click="ShowMenu"
                                 ToolTip="更多操作" AutomationProperties.Name="更多操作" Visibility="Collapsed"/>
                         <Button x:Name="Bin" DockPanel.Dock="Right" Style="{StaticResource Icon}" Click="DeleteRow" ToolTip="删除对话" AutomationProperties.Name="删除对话" Visibility="Collapsed">
@@ -309,8 +320,8 @@
                             <Ellipse Stroke="{DynamicResource C4A504D}" StrokeThickness="2"/>
                             <Path Data="M7,1 A6,6 0 0 1 13,7" Stroke="{DynamicResource C8FBBFF}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Grid>
-                        <TextBlock x:Name="When" DockPanel.Dock="Right" Text="{Binding Tag}" Foreground="{DynamicResource CA9AFAC}" FontSize="12" Margin="8,0,0,0" TextWrapping="NoWrap"/>
-                        <TextBlock x:Name="Label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinHeight="26" Padding="0,4,0,0" Margin="23,0,0,0"/>
+                        <TextBlock x:Name="When" DockPanel.Dock="Right" Text="{Binding Tag}" Foreground="{DynamicResource CA9AFAC}" FontSize="12" Margin="8,0,5,0" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="Label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="23,0,0,0"/>
                     </DockPanel>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Busy}" Value="True">

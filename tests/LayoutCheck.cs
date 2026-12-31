@@ -109,13 +109,15 @@ public partial class MainWindow
         panel.Arrange(id("丁"), "", id("乙"), true);
         require(order("") == "甲乙丁丙", "arranged " + order(""));
         panel.MarkUsed(id("丙"));
-        require(order("") == "甲乙丁丙", "arranged ones stay");
+        require(order("") == "丙甲乙丁", "new message on top");
+        panel.Bump(id("乙"));
+        require(order("") == "乙丙甲丁", "new result on top");
         panel.AddProject("D:\\two");
         panel.AddProject("D:\\one");
         panel.NameProject("D:\\one", "名称");
         panel.Arrange(id("乙"), "D:\\one");
         panel.Arrange(id("甲"), "D:\\one", id("乙"), true);
-        require(order("D:\\one") == "乙甲" && order("") == "丁丙" && panel.ProjectName("d:\\ONE") == "名称", "into a project " + order("D:\\one"));
+        require(order("D:\\one") == "乙甲" && order("") == "丙丁" && panel.ProjectName("d:\\ONE") == "名称", "into a project " + order("D:\\one"));
         require(panel.Folders[0] == "D:\\one", "newest project first");
         panel.ArrangeProject("D:\\one", "D:\\two", true);
         require(panel.Folders[1] == "D:\\one", "projects arranged");
@@ -138,6 +140,11 @@ public partial class MainWindow
         var into = panel.SpotAt(head.TranslatePoint(new Point(60, 10), panel.Sessions), id("丙"), null);
         require(into is { Folder: "D:\\one", Row: null }, "spot on a project");
         require(panel.SpotAt(head.TranslatePoint(new Point(60, 4), panel.Sessions), Guid.Empty, "D:\\two") is { Project: "D:\\one", After: false }, "spot for a project");
+        using (var ghost = new SessionPanel.DragGhost(panel.Sessions, "合成对话"))
+        {
+            ghost.Follow();
+            require(ghost.Shown, "ghost");
+        }
         // Pressing alone must not switch; releasing on the same row opens it.
         int opened = 0;
         EventHandler count = (_, _) => opened++;
@@ -154,6 +161,25 @@ public partial class MainWindow
         panel.Opened -= count;
         panel.Place(id("丙"), AppContext.BaseDirectory.TrimEnd('\\'), "JustCode");
         require(rows().Single(x => x.Label == "丙").Group.Name == "JustCode", "placed");
+    }
+
+    private async Task CheckBoards()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "justcode-rules-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(folder);
+        try
+        {
+            RuleBook.Check(folder);
+            new RuleBoard().Check(folder);
+            await SkillBoard.Check();
+            RuleTab.IsChecked = true;
+            UpdateLayout();
+            if (Board.Visibility != Visibility.Visible || Board.Child is not RuleBoard || Body.Visibility != Visibility.Collapsed || FooterBar.Visibility != Visibility.Collapsed || SessionDesk.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("rule tab");
+            DailyTab.IsChecked = true;
+            if (Board.Visibility != Visibility.Collapsed || Board.Child != null) throw new InvalidOperationException("rule tab left");
+        }
+        finally { System.IO.Directory.Delete(folder, true); }
     }
 
     private async Task CheckPictures()
@@ -283,6 +309,7 @@ public partial class MainWindow
         await CheckJoined();
         await CheckGroups();
         await CheckPictures();
+        await CheckBoards();
         TerminalPane.CheckTab(TerminalHost);
         var look = Theme.Chosen;
         Theme.Apply(new Theme.Look(3, null, null, 1.27));

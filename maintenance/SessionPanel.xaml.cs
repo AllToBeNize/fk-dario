@@ -37,9 +37,9 @@ internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice, str
 // A name for a project that differs from its folder. Shown on this computer only.
 internal sealed record ProjectLabel(string Folder, string Name);
 
-// Manual holds the groups the user arranged by hand. Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
+// Items are in the order of the list. Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
 internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current, List<string>? Folded = null,
-    List<string>? Projects = null, List<string>? Manual = null, List<ProjectLabel>? Names = null)
+    List<string>? Projects = null, List<ProjectLabel>? Names = null)
 {
     internal const int Limit = 500;
     internal static SessionBook Empty() => new(new(0, 0, 2), true, [], Guid.Empty);
@@ -68,7 +68,6 @@ public sealed class SessionGroup(string folder)
     public bool Extended { get; init; }
     public bool Active { get; init; }
     public string More => $"展开更多（{Hidden}）";
-    public string Summary => Folded ? Count.ToString() : "";
     public string Hint => (folder.Length == 0 ? "没有放进项目的对话，最近用过的在前" : folder) + (Folded ? "\n点击展开" : "\n点击收起");
 }
 
@@ -357,7 +356,6 @@ public partial class SessionPanel : UserControl
         if (Picked != null) Option("新建对话", () => Draft(folder));
         Option("重命名", () => BeginProjectName(folder));
         Option("在资源管理器中打开", () => OpenProject(folder, Tell));
-        if (IsManual(folder)) Option("恢复按最近使用排序", () => { SetManual(folder, false); Refresh(true); });
         menu.Items.Add(new Separator());
         Option("移除项目", () => RemoveProject(folder));
         menu.IsOpen = true;
@@ -368,7 +366,7 @@ public partial class SessionPanel : UserControl
     {
         e.Handled = true;
         if (sender is not Button { DataContext: SessionRow row } || book.Items.Find(x => x.Id == row.Id) is not { } item) return;
-        if (Erased != null && item.Started != false) Erased.Invoke(item.Id);
+        if (Erased != null) Erased.Invoke(item.Id);
         else if (live.ContainsKey(item.Id)) Tell("对话正在运行，请先右键停止运行。");
         else Remove(item);
     }
@@ -389,6 +387,8 @@ public partial class SessionPanel : UserControl
 
     private void ShowRows()
     {
+        // The list must not be rebuilt under the mouse; it catches up when the drag ends.
+        if (dragging) { stale = true; return; }
         bool before = loading;
         loading = true;
         string query = Search.Text.Trim();
@@ -401,7 +401,7 @@ public partial class SessionPanel : UserControl
         var parts = new List<SessionGroup> { new("") { Heading = "项目", Note = projects.Count > 0 ? "" : query.Length > 0 ? "没有匹配的项目对话" : "还没有项目，点 ＋ 选一个文件夹" } };
         foreach (string folder in projects.Append(""))
         {
-            var all = Ordered(folder, hits[folder]).ToList();
+            var all = hits[folder].ToList();
             int limit = query.Length > 0 ? int.MaxValue : shownMore.GetValueOrDefault(folder, FirstRows);
             // The open conversation and those with something going on are never hidden behind "show more".
             var shown = all.Where((x, i) => i < limit || x.Id == CurrentId || live.GetValueOrDefault(x.Id) is { Length: > 0 }).ToList();
@@ -496,14 +496,21 @@ public partial class SessionPanel : UserControl
         // The first message names a conversation that was opened without one.
         bool named = book.Items[index].Started == false && Unnamed(item.Label) && !string.IsNullOrWhiteSpace(text) && text[0] != '/';
         if (named) item = item with { Label = TitleFrom(text!) };
-        if (IsManual(item.Folder ?? "")) book.Items[index] = item;
-        else
-        {
-            book.Items.RemoveAt(index);
-            book.Items.Insert(0, item);
-        }
+        book.Items.RemoveAt(index);
+        book.Items.Insert(0, item);
         Refresh(true);
         if (named) Named?.Invoke(id, item.Label);
+    }
+
+    // A new result brings a conversation back to the top of its group, like a new message does.
+    internal void Bump(Guid id)
+    {
+        if (book.Items.Find(x => x.Id == id) is not { } item) return;
+        book.Items.Remove(item);
+        book.Items.Insert(0, item with { Used = DateTimeOffset.Now });
+        ShowRows();
+        try { Save(); }
+        catch { Tell("无法保存本机对话列表，本次仍可使用。"); }
     }
 
     internal static string TitleFrom(string message)
@@ -577,17 +584,6 @@ public partial class SessionPanel : UserControl
             ShowProjectMenu(group.Folder, null);
             return;
         }
-        if (e.OriginalSource is FrameworkElement { DataContext: CollectionViewGroup { Name: SessionGroup { Recent: true } } })
-        {
-            e.Handled = true;
-            if (!IsManual("")) return;
-            var menu = new ContextMenu { PlacementTarget = Sessions, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
-            var option = new MenuItem { Header = "恢复按最近使用排序" };
-            option.Click += (_, _) => { SetManual("", false); Refresh(true); };
-            menu.Items.Add(option);
-            menu.IsOpen = true;
-            return;
-        }
         if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row }) return;
         e.Handled = true;
         ShowMenu(row, null);
@@ -622,7 +618,7 @@ public partial class SessionPanel : UserControl
         bool running = live.ContainsKey(item.Id);
         if (running) Option("停止运行", () => Stopped?.Invoke(item.Id));
         Option(running ? "从列表移除（先停止运行）" : "从列表移除", () => Remove(item), !running);
-        if (Erased != null && item.Started != false) Option("彻底删除…", () => Erased?.Invoke(item.Id));
+        if (Erased != null) Option("彻底删除…", () => Erased?.Invoke(item.Id));
         menu.IsOpen = true;
     }
 
@@ -764,13 +760,18 @@ public partial class SessionPanel : UserControl
         if (Selected == null) Create("新对话", draftFolder);
         Save();
         var choice = Choice;
-        return JsonSerializer.Serialize(new {
+        var request = JsonSerializer.SerializeToNode(new {
             project, id = CurrentId, resume, link,
             mode = choice.Mode == 1 ? "plan" : choice.Mode == 2 ? "allpass" : "default",
             model = choice.Model == 0 ? null : SessionChoice.Models[choice.Model].ToLowerInvariant(),
             effort = choice.Effort == 0 ? null : SessionChoice.Levels[choice.Effort]
-        });
+        })!;
+        if (RuleBook.Compose(AccountKey, Folder) is { } rules) request["rules"] = rules;
+        return request.ToJsonString();
     }
+
+    internal string? AccountKey => scope == null ? null : Convert.ToHexString(scope);
+    internal IEnumerable<(string Folder, string Name)> Projects => (book.Projects ?? []).Select(x => (x, ProjectName(x)));
 
     internal SessionShortcut? Find(Guid id) => book.Items.Find(x => x.Id == id);
 
