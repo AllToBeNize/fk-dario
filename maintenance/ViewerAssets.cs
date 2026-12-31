@@ -44,7 +44,7 @@ internal static class ViewerAssets
     private static Dictionary<string, byte[]> ReadTerminal()
     {
         var map = new Dictionary<string, byte[]>();
-        foreach (var file in new[] { "terminal.html", "terminal.js" })
+        foreach (var file in new[] { "terminal.html", "terminal.js", "chat.js", "chat.css" })
         {
             using var src = Asset("viewer/" + file);
             using var data = new MemoryStream();

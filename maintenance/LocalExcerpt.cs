@@ -9,15 +9,41 @@ namespace JustCode;
 internal sealed record ReadRequest(string Relative, int First, int Count)
 {
     internal bool Valid => First is >= 1 and <= 200000 && Count is >= 1 and <= 2000 &&
-        Relative.Length is > 0 and <= 260 && Relative.Split('/').All(p =>
+        (LocalExcerpt.AbsoluteLocalPath(Relative) || RelativePath(Relative));
+
+    internal static bool RelativePath(string path) => path.Length is > 0 and <= 260 && path.Split('/').All(p =>
             p.Length > 0 && !p.StartsWith('.') && p == p.Trim(' ','.') &&
             Regex.IsMatch(p, @"\A[\p{L}\p{N} _().-]+\z") &&
             !Regex.IsMatch(p, @"(?i)\A(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\.|\z)"));
 }
 
-// All reads are bounded to the bound project. Check the final handle before reading.
+// Explicit workstation scope accepts local absolute paths; legacy project scopes stay bounded.
 internal static class LocalExcerpt
 {
+    // Authorization scope, not a filesystem path. Old project scopes remain bounded.
+    internal const string WorkstationScope = "workstation://current-user/v1";
+    internal static string DefaultDirectory => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    internal static bool AbsoluteLocalPath(string path)
+    {
+        if (path.Length is < 3 or > 260 || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+            path[2] is not ('/' or '\\')) return false;
+        string tail = path[3..].Replace('\\', '/').TrimEnd('/');
+        return tail.Length == 0 || ReadRequest.RelativePath(tail);
+    }
+
+    private static string LocalDirectory(string path)
+    {
+        if (!AbsoluteLocalPath(path)) throw new SetupException("请使用本机绝对路径，例如 D:/Code；不支持服务器或网络路径。");
+        var dir = new DirectoryInfo(path.Replace('/', '\\'));
+        var drive = new DriveInfo(dir.Root.FullName);
+        if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram))
+            throw new SetupException("仅允许本机磁盘目录，不支持网络映射盘。");
+        for (var part = dir; part != null; part = part.Parent)
+            if (!part.Exists || (part.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new SetupException("本机目录不可用或包含链接，请使用实际目录。");
+        return Path.TrimEndingDirectorySeparator(dir.FullName);
+    }
+
     internal const int MaxTextBytes = 16384;
     private const int MaxBytes = MaxTextBytes;
     private const int MaxRangeBytes = 64 * 1024;
@@ -54,6 +80,7 @@ internal static class LocalExcerpt
 
     internal static string Root(string path)
     {
+        if (path == WorkstationScope) return path;
         if (!Path.IsPathFullyQualified(path) || path.StartsWith('\\') || path.Contains('/') ||
             path.AsSpan(2).Contains(':')) throw new SetupException("请选择本地项目目录。");
         var dir = new DirectoryInfo(path);
@@ -65,11 +92,19 @@ internal static class LocalExcerpt
         return Path.TrimEndingDirectorySeparator(dir.FullName);
     }
 
-    // Edits reuse the read allowlist: project source/docs only, no links, hidden paths or credential-like names.
+    // Edits reuse the text allowlist and final-handle checks.
     internal static string EditPath(string root, string relative)
     {
+        if (root == WorkstationScope)
+        {
+            if (!AbsoluteLocalPath(relative) || !AllowedTextPath(relative[3..].Replace('\\', '/')))
+                throw new SetupException("请使用本机文件的绝对路径；文本工具仅支持不含链接的 UTF-8 源码或文档。");
+            string absolute = Path.GetFullPath(relative.Replace('/', '\\'));
+            LocalDirectory(Path.GetDirectoryName(absolute)!);
+            return absolute;
+        }
         root = Root(root);
-        if (!AllowedTextPath(relative))
+        if (!ReadRequest.RelativePath(relative) || !AllowedTextPath(relative))
             throw new SetupException("仅允许项目内不含链接的 UTF-8 源码或文档。");
         var file = Path.Combine(root, relative.Replace('/', '\\'));
         if (!file.StartsWith(root + "\\", StringComparison.Ordinal))
@@ -80,9 +115,11 @@ internal static class LocalExcerpt
 
     internal static string DirectoryPath(string root, string relative)
     {
+        if (root == WorkstationScope)
+            return LocalDirectory(relative.Length == 0 ? DefaultDirectory : relative);
         root = Root(root);
         if (relative.Length == 0) return root;
-        if (relative.Length > 260 || !new ReadRequest(relative, 1, 1).Valid)
+        if (!ReadRequest.RelativePath(relative))
             throw new SetupException("仅允许项目内不含链接的目录。");
         string directory = Path.Combine(root, relative.Replace('/', '\\'));
         if (!directory.StartsWith(root + "\\", StringComparison.Ordinal) || !Directory.Exists(directory))
@@ -99,7 +136,7 @@ internal static class LocalExcerpt
         using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         var final = new StringBuilder(32768);
         var length = GetFinalPathNameByHandleW(input.SafeFileHandle, final, (uint)final.Capacity, 0);
-        if (length == 0 || length >= final.Capacity || !final.ToString().Equals(@"\\?\" + file, StringComparison.Ordinal) ||
+        if (length == 0 || length >= final.Capacity || !final.ToString().Equals(@"\\?\" + file, StringComparison.OrdinalIgnoreCase) ||
             !GetFileInformationByHandle(input.SafeFileHandle, out var info) || info.Links != 1 ||
             input.Length <= 0 || input.Length > maxBytes)
             throw new SetupException("目标不是项目内的单个可编辑普通文件，或文件过大。");
@@ -110,6 +147,23 @@ internal static class LocalExcerpt
 
     internal static string Read(string root, string file, ReadRequest? range = null)
     {
+        if (root == WorkstationScope)
+        {
+            string resolved = EditPath(root, file);
+            if (range != null && (!range.Valid ||
+                !resolved.Equals(EditPath(root, range.Relative), StringComparison.OrdinalIgnoreCase)))
+                throw new SetupException("读取请求的文件路径不一致。");
+            byte[] raw = ReadChecked(root, file, range == null ? MaxBytes : 2 * 1024 * 1024);
+            string content = new UTF8Encoding(false, true).GetString(raw).TrimStart('\uFEFF');
+            if (range != null)
+            {
+                if (content.Contains('\0')) throw new SetupException("仅支持 UTF-8 文本。");
+                content = string.Join("\n", content.ReplaceLineEndings("\n").Split('\n').Skip(range.First - 1).Take(range.Count));
+            }
+            if (!Safe(content, range == null ? MaxBytes : MaxRangeBytes))
+                throw new SetupException("内容为空、超过大小上限、含控制字符或疑似敏感信息，已阻止外发。");
+            return content;
+        }
         var error = new SetupException("仅允许项目内不含链接的 UTF-8 源码或文档；按行读取单次最多 64 KiB，整文件请求最大 16 KiB。");
         root = Root(root);
         if (range != null && (!range.Valid || file != Path.Combine(root, range.Relative.Replace('/','\\'))))

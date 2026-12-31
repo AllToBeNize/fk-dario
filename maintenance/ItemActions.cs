@@ -280,9 +280,9 @@ public partial class MainWindow
             }
             if (!permitted) return;
             string user = SelectedUser();
-            if (key == "claude" && MessageBox.Show(this,
+            if (key == "claude" && !Floating.Ask(this,
                 $"将在 {Host.Text} 安装 Claude Code 官方稳定版，使用 {user} 核实版本。不会自动登录。\n\n是否已确认本人使用地点和 VPS 所在地均在 Anthropic 支持地区，并继续安装？",
-                "确认安装 Claude Code", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                "确认安装 Claude Code", "继续安装"))
                 return;
             var plan = new Plan(key, Choice(key), user, key == "claude");
             SetBusy(true, $"正在处理{row.Name}…");

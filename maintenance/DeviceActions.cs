@@ -26,6 +26,7 @@ public partial class MainWindow
             Flag(actual,"otherClaude") ? "请先核对已有的 Claude 安装" : "安装缺失项并复查通道";
         ToolTipService.SetShowOnDisabled(QuickSetup, true);
         Register.IsEnabled = QuickSetup.IsEnabled && Value(actual, "account") == "present" && Value(actual, "claude") != "";
+        EntryUpdate.IsEnabled = permitted && !needsCheck;
         VerifyDevice.IsEnabled = same && !needsCheck;
         Revoke.IsEnabled = same && permitted && !needsCheck;
     }
@@ -84,12 +85,12 @@ public partial class MainWindow
               "在本机生成或复用专用密钥，在 VPS 创建或复用独立诊断账户并登记公钥，仅用于查询版本。\n\n" +
               "不修改 SSH 服务、网络、时区或语言，不登录 Claude。中断后已完成的操作会保留。\n\n" +
               "已确认本人使用地点和服务器所在地均在 Anthropic 支持地区，继续操作吗？";
-        return MessageBox.Show(this, summary, action switch
+        return Floating.Ask(this, summary, action switch
         {
             "install" => "确认一键配置",
             "attach" => "登记工作机",
             _ => "撤销本机公钥"
-        }, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }, "继续");
     }
 
     private async void DeviceAction(object sender, RoutedEventArgs e)

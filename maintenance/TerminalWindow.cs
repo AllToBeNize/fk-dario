@@ -14,18 +14,22 @@ namespace JustCode;
 
 public partial class MainWindow
 {
-    private TerminalPane? terminal;
     private bool startingSession;
 
     private ToolIdentity TerminalKey(bool create)
     {
-        if (workspace == null) throw new SetupException("请在设置中选择本机项目，再准备终端公钥。");
+        if (workspace == null) throw new SetupException("工作机访问范围尚未初始化，请重新启动客户端。");
         int.TryParse(DayPort.Text,out int port);
         var host = DayHost.Text.Trim().Trim('[',']');
         if (VpsSession.SavedFingerprint(host,port,KnownHosts) == null)
             throw new SetupException("请先在设置页核实主机指纹。");
-        return ToolIdentity.Open(host,port,DayUser.Text.Trim(),workspace,create,Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JustCode","TerminalKeys"));
+        try
+        {
+            return ToolIdentity.Open(host,port,DayUser.Text.Trim(),workspace,create,Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JustCode","TerminalKeys"));
+        }
+        catch (SetupException ex)
+        { throw new SetupException(ex.Message.Replace("工具密钥", "终端密钥").Replace("准备专用公钥", "终端公钥")); }
     }
 
     private void PrepareTerminal(object sender, RoutedEventArgs e)
@@ -33,7 +37,7 @@ public partial class MainWindow
         try
         {
             using var key = TerminalKey(true);
-            CliPublic.Text = $"普通账户 {key.User}\n终端设备 {key.Device}\n终端项目 {key.Project}\n{key.PublicKey}";
+            CliPublic.Text = $"普通账户 {key.User}\n终端设备 {key.Device}\n工作机范围 {key.Project}\n{key.PublicKey}";
             CliPublic.Visibility = Visibility.Visible;
             CliStatus.Text = "仅在本机准备。请独立授权固定终端入口，禁止普通 Shell 权限。";
         }
@@ -41,94 +45,147 @@ public partial class MainWindow
         catch { CliStatus.Text = "无法准备终端公钥，请检查本机存储。"; }
     }
 
-    private void NewSessionClick(object sender, RoutedEventArgs e) => SessionDesk.StartNew();
-
-    private async Task StartSessionAsync(bool resume)
+    private async Task StartSessionAsync(bool resume, string? first = null)
     {
         if (startingSession) return;
-        if (terminal != null) { ShowEmbeddedTerminal(); return; }
-        if (workspace == null)
+        if (Current != null) { ShowEmbeddedTerminal(); return; }
+        taken.Remove(SessionDesk.CurrentId);
+        startingSession = true;
+        if (!await MakeRoom())
         {
-            State.Text = HomeNote.Text = "请先在设置中选择本机项目。";
+            startingSession = false;
+            TellHome($"已有 {LiveLimit} 个对话正在处理，请等其中一个完成。");
             return;
         }
-        startingSession = true;
+        RefreshControls();
+        ShowHomeState();
+        var created = Guid.Empty;
+        var next = new LiveSession { Folder = SessionDesk.Folder };
         try
         {
-            if (toolStop == null)
+            // Check both independent authorizations before opening either connection.
+            using (var key = TerminalKey(false)) { }
+            using (var key = Identity(false)) { }
+            if (busy) { State.Text = HomeNote.Text = "正在执行其他任务，请稍后再试。"; return; }
+            // A conversation that never received a message still needs its project line.
+            string? message = first == null || SessionDesk.CanResume ? first : FirstMessage(first, SessionDesk.Folder);
+            if (first != null && SessionDesk.CurrentId == Guid.Empty)
             {
-                if (busy) { State.Text = HomeNote.Text = "正在执行其他任务，请稍后再试。"; return; }
-                State.Text = HomeNote.Text = "正在连接工作机…";
+                SessionDesk.Create(SessionPanel.TitleFrom(first), SessionDesk.Folder);
+                created = SessionDesk.CurrentId;
             }
-            if (!await EnsureToolLinkForSessionAsync())
+            if (OpenTerminalCore(next, resume, message, deferred: true))
             {
-                State.Text = HomeNote.Text = "连接工作机失败或尚未就绪。请稍后重试，或到设置查看原因。";
-                return;
+                next.Created = created != Guid.Empty;
+                next.First = first;
+                homeGallery?.Images.MovePendingTo(next.Pane!.Images);
+                homeGallery?.Refresh();
+                next.Pane!.ShowDraft(first == null ? HomeInput.Text : null);
+                // The text now lives in the terminal composer; TerminalEnded returns it if it was never sent.
+                drafts.Remove(shownId);
+                HomeInput.Clear();
+                if (created != Guid.Empty) homeQuotes?.Clear();
+                shownId = SessionDesk.CurrentId;
+                HomeNote.Text = "";
             }
-            State.Text = HomeNote.Text = resume ? "正在恢复会话…" : "正在打开新会话…";
-            if (OpenTerminalCore(resume)) HomeNote.Text = "终端已打开。";
-            else State.Text = HomeNote.Text = "终端没有打开，请到设置查看原因。";
+            else
+            {
+                if (created != Guid.Empty) SessionDesk.Discard(created);
+                State.Text = HomeNote.Text = CliStatus.Text;
+            }
         }
-        finally { startingSession = false; }
+        catch (SetupException ex)
+        {
+            State.Text = HomeNote.Text = ex.Message;
+        }
+        catch { State.Text = HomeNote.Text = "无法打开会话，请检查本机密钥存储及连接设置。"; }
+        finally
+        {
+            if (!lives.Contains(next)) next.Lease.Cancel();
+            startingSession = false;
+            RefreshControls();
+            ShowHomeState();
+        }
     }
 
     private void ShowEmbeddedTerminal()
     {
-        if (terminal == null) return;
+        if ((Current ?? lives.FirstOrDefault()) is not { } live) return;
+        SessionDesk.Pick(live.Id);
         if (DailyTab.IsChecked != true) DailyTab.IsChecked = true;
         ChangeTab(this, new RoutedEventArgs());
     }
 
-    private async Task<bool> EnsureToolLinkForSessionAsync()
+    private void OpenTerminal(object sender, RoutedEventArgs e)
     {
-        if (toolStop != null && attached?.Session != null) return true;
-        for (int i = 0; i < 80 && toolStop != null; i++) await Task.Delay(100);
-        if (toolStop != null) return false;
-        for (int attempt = 0; attempt < 2; attempt++)
-        {
-            if (attempt > 0) await Task.Delay(800);
-            var ready = toolReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            StartToolLink(this, new RoutedEventArgs());
-            try
-            {
-                if (await ready.Task.WaitAsync(TimeSpan.FromSeconds(40))) return true;
-            }
-            catch (TimeoutException) { }
-            if (toolStop != null && attached?.Session != null) return true;
-            if (toolStop != null) StopToolLink(this, new RoutedEventArgs());
-            for (int i = 0; i < 50 && toolStop != null; i++) await Task.Delay(100);
-            ToolStatus.Text = "连接工作机失败，正在重试…";
-        }
-        return false;
+        if (Current != null) { ShowEmbeddedTerminal(); return; }
+        if (lives.Count >= LiveLimit) { CliStatus.Text = $"最多同时运行 {LiveLimit} 个对话，请先结束一个。"; return; }
+        OpenTerminalCore(new LiveSession { Manual = true, Link = attached }, sender == ResumeCli);
     }
 
-    private void OpenTerminal(object sender, RoutedEventArgs e) => OpenTerminalCore(sender == ResumeCli);
-
-    private bool OpenTerminalCore(bool resume)
+    // Session code of the tool link this conversation may use, after checking it belongs to the same server and account.
+    private static string CheckedLink(ToolAttachment? bound, string root, string scope)
     {
-        if (terminal != null) { ShowEmbeddedTerminal(); return true; }
+        if (bound?.Session is not { } link || bound.Root != root || !bound.For(scope))
+            throw new SetupException("回连尚未就绪或已被占用。请先连接工具通道，等状态提示可接入后再打开；或断开工具后仅对话。");
+        return link;
+    }
+
+    private bool OpenTerminalCore(LiveSession live, bool resume, string? first = null, bool deferred = false, SessionShortcut? join = null)
+    {
         ToolIdentity? key = null;
         try
         {
             key = TerminalKey(false);
             var pin = VpsSession.SavedFingerprint(key.Host,key.Port,KnownHosts);
-            if (toolStop != null && (attached?.Session == null || attached.Root != key.Root ||
-                !attached.For($"{key.Host.ToLowerInvariant()}:{key.Port}/{pin}/{key.User}")))
-                throw new SetupException("回连尚未就绪或已被占用。请先连接工具通道，等状态提示可接入后再打开；或断开工具后仅对话。");
-            var link = attached?.Session;
-            if (link != null && activeDesktop != null)
+            string root = key.Root, scope = $"{key.Host.ToLowerInvariant()}:{key.Port}/{pin}/{key.User}";
+            var link = !deferred && (!live.Manual || toolStop != null) ? CheckedLink(live.Link, root, scope) : live.Link?.Session;
+            if (live.Manual && link != null && activeDesktop != null)
                 throw new SetupException("请先结束占用回连的远程桌面，或断开工具后仅对话。");
-            var request = SessionDesk.LaunchRequest(key.Project,resume,link);
-            var pane = new TerminalPane(key,KnownHosts,request,link != null);
+            // Joining leaves the selected conversation and the current page alone.
+            var request = join == null ? SessionDesk.LaunchRequest(key.Project,resume,link) : SessionPanel.JoinRequest(key.Project,join);
+            var id = join?.Id ?? SessionDesk.CurrentId;
+            var pane = new TerminalPane(key,KnownHosts,request,deferred || link != null) { HistoryId = id, Resuming = resume };
+            if (deferred) pane.Pending = async () =>
+            {
+                bool linked = await LinkTools(live);
+                // A running conversation is shown even without tools; they are connected again in the background.
+                if (!linked && join != null) return request;
+                if (!linked) throw new SetupException(live.Status.Length > 0 ? live.Status : "没有连上工作机通道，请稍后重试。");
+                // The request was made for this conversation; only the link is filled in now.
+                var launch = System.Text.Json.Nodes.JsonNode.Parse(request)!;
+                launch["link"] = CheckedLink(live.Link, root, scope);
+                return launch.ToJsonString();
+            };
+            pane.Describe(join?.Label ?? SessionDesk.CurrentLabel, join?.Choice ?? SessionDesk.Choice, join == null ? SessionDesk.Folder : join.Folder);
+            if (first != null) pane.Queue(first);
+            pane.Submitted += () => SessionDesk.MarkUsed(id, pane.LastSent);
+            pane.Chosen += choice => SessionDesk.SetChoice(id, choice);
+            pane.UsageReported += value => { if (value != null && lives.Contains(live)) UsageChanged(value, live); };
             pane.Review += ReviewRequested;
             pane.Ended += TerminalEnded;
-            terminal = pane;
-            TerminalHost.Children.Clear();
+            pane.Upgrade += UpgradeRequested;
+            live.Pane = pane;
+            live.Id = id;
+            rested.Remove(id);
+            live.Folder = join == null ? SessionDesk.Folder : join.Folder;
+            live.Resumed = resume;
+            if (lives.Count == 0) meter.Pause();
+            lives.Add(live);
+            Forget(id);
+            Watch(live);
+            ShowLive();
             TerminalHost.Children.Add(pane);
             if (link != null) SessionDesk.SetLink(null,null);
+            key = null;
+            if (join != null)
+            {
+                pane.Visibility = Visibility.Hidden;
+                if (id == SessionDesk.CurrentId && DailyTab.IsChecked == true) ChangeTab(this, new RoutedEventArgs());
+                return true;
+            }
             if (DailyTab.IsChecked != true) DailyTab.IsChecked = true;
             ChangeTab(this, new RoutedEventArgs());
-            key = null;
             CliStatus.Text = "请在终端中核对启动结果和官方账号。会话结束后可重新打开。";
             RefreshControls();
             return true;
@@ -139,31 +196,79 @@ public partial class MainWindow
             HomeNote.Text = CliStatus.Text;
             return false;
         }
-        catch { terminal = null; TerminalHost.Children.Clear(); CliStatus.Text = "终端未打开，请检查本机存储及 WebView2。"; HomeNote.Text = CliStatus.Text; return false; }
+        catch
+        {
+            if (live.Pane is { } failed) TerminalHost.Children.Remove(failed);
+            lives.Remove(live);
+            ShowLive();
+            HomeNote.Text = CliStatus.Text = "终端未打开，请检查本机存储及 WebView2。";
+            return false;
+        }
         finally { key?.Dispose(); }
     }
 
     private void TerminalEnded(TerminalPane pane)
     {
-        if (terminal != pane) return;
+        if (lives.Find(x => x.Pane == pane) is not { } live) return;
         pane.Ended -= TerminalEnded;
         pane.Review -= ReviewRequested;
         string result = pane.Result;
-        TerminalHost.Children.Remove(pane);
-        TerminalHost.Visibility = Visibility.Collapsed;
-        terminal = null;
-        pane.DisposeView();
+        var ended = live.Id;
+        bool selected = SessionDesk.CurrentId == ended;
+        bool discard = live.Created && !pane.Connected;
+        // The official CLI exits at once when the history is missing, or when the ID is already in use.
+        bool wrongStart = !discard && pane.EndedAtOnce, interrupted = pane.Interrupted;
+        tried[ended] = DateTimeOffset.Now;
+        // Text of a first message that never reached Claude goes back to the input box.
+        string unsent = pane.FirstPending ? live.First ?? pane.Draft : pane.Draft;
+        string? folder = live.Folder;
+        lives.Remove(live);
+        live.Lease.Cancel();
+        if ((pane.Connected || live.Resumed && pane.HasHistory) && !wrongStart && !leaving)
+        {
+            KeepAsleep(ended, pane);
+            if (pane.Taken) taken.Add(ended);
+            if (interrupted)
+            {
+                dropped.Add(ended);
+                joinSoon = true;
+                pane.Tell("连接断开了。对话仍在服务器上继续，正在重新接上…");
+            }
+            else if (!pane.Connected || pane.Taken) pane.Tell(result);
+        }
+        else
+        {
+            TerminalHost.Children.Remove(pane);
+            var owner = discard ? Guid.Empty : ended;
+            if (selected) SaveHome();
+            if (unsent.Length > 0 && !drafts.ContainsKey(owner)) drafts[owner] = unsent;
+            pane.Images.MovePendingTo(ImagesFor(owner));
+            if (wrongStart) SessionDesk.SetStarted(ended, !live.Resumed);
+            if (discard)
+            {
+                SessionDesk.Discard(ended);
+                if (selected) SessionDesk.SetFolder(folder);
+            }
+            pane.DisposeView();
+            if (selected)
+            {
+                RefreshHome();
+                if (HomeNote.Text.Length == 0) TellHome(!wrongStart ? result : live.Resumed
+                    ? "没有找到这个对话的历史。发送消息会重新开始。" : "这个对话已有历史。点击左侧对话可以恢复。");
+            }
+        }
+        ShowLive();
+        if (lives.Count == 0) UsageChanged(null);
         CliStatus.Text = result;
-        if (toolStop != null) StopToolLink(this, new RoutedEventArgs());
-        HomeNote.Text = "会话已结束。点击「新建会话」开始。";
+        if (live.Manual && toolStop != null) StopToolLink(this, new RoutedEventArgs());
         ChangeTab(this, new RoutedEventArgs());
         RefreshControls();
     }
 }
 
-internal sealed class TerminalPane : UserControl
+internal sealed partial class TerminalPane : UserControl
 {
-    private readonly WebView2 view = new() { AllowExternalDrop = false };
+    private readonly WebView2 view = new() { AllowExternalDrop = false, DefaultBackgroundColor = System.Drawing.Color.FromArgb(24, 26, 25) };
     private readonly TextBlock status = new()
     {
         Foreground = Brushes.WhiteSmoke, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
@@ -173,66 +278,125 @@ internal sealed class TerminalPane : UserControl
         Margin = new Thickness(6), Padding = new Thickness(10, 4, 10, 4) };
     private readonly TextBox input = new()
     {
-        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 42, MaxHeight = 120,
+        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70, MaxHeight = 240,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top,
-        Background = Brushes.Transparent, Foreground = new SolidColorBrush(Color.FromRgb(232, 237, 245)),
+        Background = Brushes.Transparent, Foreground = Theme.Of(232, 237, 245),
         BorderThickness = new Thickness(0), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0),
-        FontSize = 14, CaretBrush = Brushes.White, IsEnabled = false
+        FontSize = 15, CaretBrush = Brushes.White, IsEnabled = false
     };
     private readonly TextBlock placeholder = new()
     {
-        Text = "给 Claude 发消息…", Foreground = new SolidColorBrush(Color.FromRgb(124, 134, 150)),
-        IsHitTestVisible = false, FontSize = 14, Margin = new Thickness(8, 8, 0, 0), VerticalAlignment = VerticalAlignment.Top
+        Text = "继续提问或补充要求", Foreground = Theme.Of(124, 134, 150),
+        IsHitTestVisible = false, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 64
     };
     private readonly Button send = new()
     {
-        Content = "发送", IsEnabled = false, Background = new SolidColorBrush(Color.FromRgb(143, 187, 255)),
-        Foreground = new SolidColorBrush(Color.FromRgb(20, 34, 56)), FontWeight = FontWeights.SemiBold,
-        Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(8, 0, 0, 0), MinWidth = 64,
-        VerticalAlignment = VerticalAlignment.Bottom
+        Content = "↑", IsEnabled = false, Background = Theme.Of(241, 243, 242),
+        Foreground = Theme.Of(24, 26, 25), FontWeight = FontWeights.Bold, FontSize = 17,
+        Width = 34, Height = 34, Padding = new Thickness(0), Margin = new Thickness(10, 0, 0, 0), ToolTip = "发送（Enter）"
     };
     private readonly Button attach = new()
     {
-        Content = "图片", IsEnabled = false, Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(8, 0, 0, 0),
-        VerticalAlignment = VerticalAlignment.Bottom
+        Content = "＋", IsEnabled = false, Background = Brushes.Transparent, FontSize = 17,
+        Width = 32, Height = 32, Padding = new Thickness(0)
     };
-    private readonly WrapPanel thumbs = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(4, 4, 4, 0) };
+    internal static readonly Brush Warning = Theme.Of(240, 163, 94);
+    private readonly ImageTray gallery;
     private readonly TextBlock note = new()
     {
-        Foreground = new SolidColorBrush(Color.FromRgb(255, 205, 130)), TextWrapping = TextWrapping.Wrap,
+        Foreground = Theme.Of(255, 205, 130), TextWrapping = TextWrapping.Wrap,
         FontSize = 13, Margin = new Thickness(8, 4, 8, 2), Visibility = Visibility.Collapsed
     };
-    private readonly SessionImages images = new();
-    private bool toolsReady, adding;
+    private SessionImages images => gallery.Images;
+    private bool toolsReady;
     private readonly CancellationTokenSource stop = new();
     private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TerminalLink transport = new();
     private readonly ToolIdentity? key;
     private readonly string known;
-    private readonly string request;
+    private string request;
+    private readonly bool withTools;
     private bool accepting, finished, closing;
     internal event RoutedEventHandler? Review;
     internal event Action<TerminalPane>? Ended;
     internal string Result { get; private set; } = "会话已结束。";
+    // Raised when the user submits something, from the composer or directly in the terminal.
+    internal event Action? Submitted;
+    private string heading = "Claude Code";
+    private string? project, first;
+    internal bool Connected { get; private set; }
+    internal bool FirstPending => first != null && input.Text == first;
+    internal string Draft => quotes.Compose(input.Text);
+
+    internal void Describe(string? title, SessionChoice choice, string? folder)
+    {
+        heading = title ?? heading;
+        status.Text = heading;
+        project = folder;
+        chosen = choice;
+        ShowChoice();
+    }
+
+    // Holds the message the user already chose to send until the official prompt is visibly empty.
+    internal void Queue(string text)
+    {
+        first = text;
+        input.Text = text;
+        ShowNote("正在等待 Claude 就绪，随后发送这条消息…");
+    }
+
+    private void WatchPrompt()
+    {
+        if (first != null && accepting && !closing && (toolsReady || !withTools))
+            view.CoreWebView2?.PostWebMessageAsJson("{\"watch\":true}");
+    }
+
+    private void PromptChecked(bool ready)
+    {
+        if (first == null || closing || finished || !accepting) return;
+        bool unchanged = input.Text == first;
+        first = null;
+        UpdateComposer();
+        if (ready && unchanged) { SendComposer(); return; }
+        ShowNote("消息尚未发送。请先查看上方终端，处理登录或确认后再点发送。");
+    }
+
+    private async void OpenLink(string target, bool labelled)
+    {
+        try
+        {
+            string? folder = project;
+            var link = await Task.Run(() => LocalLinks.Resolve(target, folder));
+            if (!Asleep && (closing || finished)) return;
+            if (link.Kind == LinkKind.Web && labelled && !Floating.Ask(Window.GetWindow(this), "在浏览器中打开这个网址？\n\n" + link.Path,
+                "打开链接", "打开")) return;
+            await Task.Run(() => LocalLinks.Open(link));
+            ShowNote("");
+        }
+        catch (SetupException ex) { ShowNote(ex.Message); }
+        catch { ShowNote("无法打开这个链接，请检查文件和默认应用。"); }
+    }
 
     internal void LinkState(ToolAttachment? value)
     {
         // Session is cleared once the CLI has initialized its MCP connection.
+        bool before = toolsReady;
         toolsReady = value is { Session: null };
         UpdateComposer();
         if (!accepting || finished) return;
-        status.Text = "Claude Code" + (value == null ? "  ·  工具已断开" : value.Session == null ? "  ·  工具已连接" : "  ·  等待工具接入");
+        if (toolsReady && !before) WatchPrompt();
+        status.Text = heading + (value == null ? "  ·  工具已断开" : value.Session == null ? "" : "  ·  正在连接工具…");
     }
 
     internal void SetReview(bool pending) => review.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
 
     internal void FocusComposer()
     {
-        if (closing || finished || !accepting) return;
+        if (!Asleep && (closing || finished || !input.IsEnabled)) return;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (closing || finished || !accepting) return;
+            if (!Asleep && (closing || finished || !input.IsEnabled)) return;
             input.Focus();
             Keyboard.Focus(input);
         }));
@@ -240,11 +404,14 @@ internal sealed class TerminalPane : UserControl
 
     private void UpdateComposer()
     {
-        bool ready = accepting && !closing && !finished;
-        input.IsEnabled = ready;
-        send.IsEnabled = ready && !adding && (input.Text.Length > 0 || images.Pending.Count > 0);
-        attach.IsEnabled = ready && toolsReady && !adding;
-        attach.ToolTip = toolsReady ? "选择图片，或在输入框按 Ctrl+V 粘贴截图" : ImagesUnavailable;
+        bool ready = Asleep ? !waking : accepting && !closing && !finished;
+        // Typing is possible while the conversation is still connecting; sending is not.
+        input.IsEnabled = ready || !accepting && !closing && !finished && !Asleep && Pending != null && first == null;
+        send.IsEnabled = ready && !gallery.Adding && (input.Text.Length > 0 || images.Pending.Count > 0 || quotes.Count > 0);
+        attach.IsEnabled = ready && (toolsReady || Asleep) && !gallery.Adding;
+        modeBox.IsEnabled = modelBox.IsEnabled = effortBox.IsEnabled = ready && !Asleep && first == null && changing == null;
+        ShowSend();
+        attach.ToolTip = toolsReady || Asleep ? "选择图片，或在输入框按 Ctrl+V 粘贴截图" : ImagesUnavailable;
         System.Windows.Automation.AutomationProperties.SetHelpText(attach, (string)attach.ToolTip);
     }
 
@@ -259,110 +426,6 @@ internal sealed class TerminalPane : UserControl
         note.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void RefreshThumbs()
-    {
-        thumbs.Children.Clear();
-        int number = 0;
-        foreach (var (id, image) in images.Pending)
-        {
-            number++;
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelHeight = 128;
-            bitmap.StreamSource = new MemoryStream(image.Data, false);
-            bitmap.EndInit();
-            var picture = new Image { Source = bitmap, Height = 64, MaxWidth = 140, Stretch = Stretch.Uniform };
-            System.Windows.Automation.AutomationProperties.SetName(picture, $"待发送图片 {number}");
-            var remove = new Button { Content = "移除", MinHeight = 24, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 4, 0, 0) };
-            System.Windows.Automation.AutomationProperties.SetName(remove, $"移除图片 {number}");
-            remove.Click += (_, _) =>
-            {
-                images.Remove(id);
-                ShowNote("");
-                RefreshThumbs();
-                input.Focus();
-            };
-            var item = new StackPanel { Margin = new Thickness(4) };
-            item.Children.Add(picture);
-            item.Children.Add(remove);
-            thumbs.Children.Add(item);
-        }
-        thumbs.Visibility = number == 0 ? Visibility.Collapsed : Visibility.Visible;
-        UpdateComposer();
-    }
-
-    private async Task AddImages(IReadOnlyList<Func<byte[]>> sources)
-    {
-        if (adding || closing || finished) return;
-        if (!toolsReady) { ShowNote(ImagesUnavailable); return; }
-        adding = true;
-        ShowNote("正在处理图片…");
-        UpdateComposer();
-        string problem = "";
-        try
-        {
-            foreach (var source in sources)
-            {
-                var image = await Task.Run(() => SessionImages.Normalize(source()));
-                if (closing || finished) return;
-                images.Add(image);
-            }
-        }
-        catch (SetupException ex) { problem = ex.Message; }
-        catch { problem = "无法读取图片，请检查文件位置和权限。"; }
-        finally
-        {
-            adding = false;
-            ShowNote(problem);
-            RefreshThumbs();
-        }
-    }
-
-    private async void PickImages(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "选择要附加的图片", Multiselect = true, AddToRecent = false, CheckFileExists = true,
-            Filter = "图片|*.png;*.jpg;*.jpeg;*.gif;*.webp"
-        };
-        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-            await AddImages(dialog.FileNames.Select(path => (Func<byte[]>)(() => SessionImages.ReadFile(path))).ToArray());
-        FocusComposer();
-    }
-
-    // Returns null when the clipboard should be pasted as text.
-    private static IReadOnlyList<Func<byte[]>>? ClipboardImages()
-    {
-        if (Clipboard.ContainsText()) return null;
-        if (Clipboard.ContainsFileDropList())
-            return Clipboard.GetFileDropList().Cast<string>()
-                .Select(path => (Func<byte[]>)(() => SessionImages.ReadFile(path))).ToArray();
-        if (!Clipboard.ContainsImage() || Clipboard.GetImage() is not { } bitmap) return null;
-        // Clipboard bitmaps often carry an unused, fully transparent alpha channel.
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0)));
-        using var output = new MemoryStream();
-        encoder.Save(output);
-        var data = output.ToArray();
-        return [() => data];
-    }
-
-    private void PasteImages(KeyEventArgs e)
-    {
-        try
-        {
-            if (ClipboardImages() is not { } sources) return;
-            e.Handled = true;
-            _ = AddImages(sources);
-        }
-        catch
-        {
-            e.Handled = true;
-            ShowNote("无法读取剪贴板，请重试。");
-        }
-    }
-
 #if DEBUG
     // Synthetic composer check for the layout test. No WebView, SSH session or clipboard.
     internal static void CheckComposer(byte[] sample)
@@ -375,33 +438,57 @@ internal sealed class TerminalPane : UserControl
         Require(!pane.attach.IsEnabled);
         pane.LinkState(new ToolAttachment("scope", "root", null, "device"));
         Require(pane.attach.IsEnabled && !pane.send.IsEnabled);
+        // An unconfirmed prompt never submits the queued message; an edited one stays under the user's control.
+        int submitted = 0;
+        pane.Submitted += () => submitted++;
+        pane.Queue("合成首条消息");
+        Require(pane.FirstPending && pane.note.Visibility == Visibility.Visible);
+        pane.PromptChecked(false);
+        Require(!pane.FirstPending && pane.input.Text == "合成首条消息" && submitted == 0 && pane.note.Text.Contains("尚未发送"));
+        pane.Queue("项目目录：D:\\demo\n\n合成首条消息");
+        Require(pane.FirstPending && !pane.modelBox.IsEnabled);
+        pane.PromptChecked(false);
+        Require(pane.modelBox.IsEnabled);
+        pane.Queue("合成首条消息");
+        pane.input.Text += "改";
+        pane.PromptChecked(true);
+        Require(pane.input.Text == "合成首条消息改" && submitted == 0);
+        pane.input.Clear();
+        CheckControls(pane);
+        CheckActions(pane);
+        CheckSuggestion(pane);
+        QuoteTray.Check();
+        CheckSleep();
+        ChatCache.Check();
         pane.images.Add(SessionImages.Normalize(sample));
-        pane.RefreshThumbs();
+        pane.gallery.Refresh();
         pane.Measure(new Size(500, 400));
         pane.Arrange(new Rect(0, 0, 500, 400));
         pane.UpdateLayout();
-        Require(pane.send.IsEnabled && pane.thumbs.Children.Count == 1 && pane.thumbs.ActualHeight >= 64 &&
+        Require(pane.send.IsEnabled && pane.gallery.Children.Count == 1 && pane.gallery.ActualHeight >= 64 &&
             pane.attach.ActualWidth > 0 && pane.input.ActualWidth > 200);
         pane.LinkState(null);
         Require(!pane.attach.IsEnabled);
         pane.SendComposer();
         Require(pane.note.Visibility == Visibility.Visible && pane.images.Pending.Count == 1);
-        var remove = ((StackPanel)pane.thumbs.Children[0]).Children.OfType<Button>().Single();
+        var remove = ((Panel)pane.gallery.Children[0]).Children.OfType<Button>().Single();
         remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Require(pane.images.Pending.Count == 0 && !pane.send.IsEnabled && pane.thumbs.Visibility == Visibility.Collapsed);
+        Require(pane.images.Pending.Count == 0 && !pane.send.IsEnabled && pane.gallery.Visibility == Visibility.Collapsed);
         pane.DisposeView();
     }
 #endif
 
     private void SendComposer()
     {
-        if (!accepting || closing || finished || adding) return;
+        if (Asleep) { WakeUp(); return; }
+        if (!accepting || closing || finished || gallery.Adding) return;
+        if (Activity == SessionActivity.Waiting) { ShowNote("请先选择或回答上面的问题，再发送消息。"); return; }
         if (images.Pending.Count > 0 && !toolsReady)
         {
             ShowNote("工具通道已断开，Claude 无法读取图片。移除图片后可只发送文字。");
             return;
         }
-        string text = images.Compose(input.Text);
+        string text = images.Compose(Draft);
         if (text.Length == 0) return;
         if (Encoding.UTF8.GetByteCount(text) > 28000)
         {
@@ -415,35 +502,57 @@ internal sealed class TerminalPane : UserControl
         }
         images.MarkSent();
         view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { send = text }));
+        first = null;
+        LastSent = Draft;
+        if (!QuoteTray.IsCommand(input.Text)) quotes.Clear();
+        Submitted?.Invoke();
+        LastSent = null;
+        suggestion = "";
+        ShowHint();
         input.Clear();
         ShowNote("");
-        RefreshThumbs();
+        gallery.Refresh();
         input.Focus();
-    }
-
-    private void RequestClose()
-    {
-        if (closing || finished) return;
-        if (accepting && MessageBox.Show(Window.GetWindow(this), "断开后可能结束当前会话。确认结束？", "Claude Code",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        closing = true;
-        accepting = false;
-        UpdateComposer();
-        stop.Cancel();
     }
 
     internal void CloseForHost()
     {
+        SaveHistory();
         closing = true;
         accepting = false;
         UpdateComposer();
         if (!finished) _ = stop.CancelAsync();
     }
 
+    internal bool Lasting => transport.Lasting;
+    internal bool Taken => transport.Taken;
+    // The connection was lost while the conversation goes on without it.
+    internal bool Interrupted => Connected && Lasting && !exited && !closing && !Taken;
+
+    // Ends the conversation on the server. CloseForHost only leaves it.
+    internal void Finish()
+    {
+        if (!transport.Stop()) { CloseForHost(); return; }
+        SaveHistory();
+        closing = true;
+        accepting = false;
+        UpdateComposer();
+        stop.CancelAfter(TimeSpan.FromSeconds(12));
+    }
+
+    private async void CheckRejoined()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(40));
+        if (!closing && !finished && !toolsReady)
+            ShowNote("对话已接回，但本机工具还没有连上。如果一直这样，请右键这个对话选“停止运行”，再重新打开。");
+    }
+
     internal void DisposeView()
     {
+        disposed = true;
+        Theme.Changed -= SendTheme;
         images.Clear();
-        thumbs.Children.Clear();
+        gallery.Children.Clear();
         try { view.Dispose(); } catch { }
     }
 
@@ -452,20 +561,26 @@ internal sealed class TerminalPane : UserControl
         this.key = key;
         this.known = known;
         this.request = request;
-        Background = new SolidColorBrush(Color.FromRgb(22, 23, 27));
+        Submitted += () => submitted = true;
+        withTools = tools;
+        quotes = new QuoteTray(UpdateComposer, FocusComposer, ShowNote);
+        gallery = new ImageTray(() => !Asleep && (closing || finished || !toolsReady) ? ImagesUnavailable : null, ShowNote, UpdateComposer, FocusComposer);
+        Background = Theme.Of(24, 26, 25);
         var panel = new DockPanel();
-        var end = new Button { Content = "结束会话", Margin = new Thickness(6), Padding = new Thickness(10, 4, 10, 4) };
-        end.Click += (_, _) => RequestClose();
         review.Click += (_, e) => Review?.Invoke(this, e);
         var bar = new DockPanel();
-        DockPanel.SetDock(end, Dock.Right);
         DockPanel.SetDock(review, Dock.Right);
-        bar.Children.Add(end);
         bar.Children.Add(review);
+        DockPanel.SetDock(upgrade, Dock.Right);
+        upgrade.Click += (_, _) => Upgrade?.Invoke(this);
+        bar.Children.Add(upgrade);
+        DockPanel.SetDock(swap, Dock.Right);
+        swap.Click += (_, _) => view.CoreWebView2?.PostWebMessageAsJson("{\"swap\":true}");
+        bar.Children.Add(swap);
         bar.Children.Add(status);
         var top = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(27, 29, 33)), BorderBrush = new SolidColorBrush(Color.FromRgb(48, 50, 57)),
+            Background = Theme.Of(24, 26, 25), BorderBrush = Theme.Of(52, 56, 55),
             BorderThickness = new Thickness(0, 0, 0, 1), Child = bar
         };
         DockPanel.SetDock(top, Dock.Top);
@@ -481,36 +596,47 @@ internal sealed class TerminalPane : UserControl
                 e.Handled = true;
                 SendComposer();
             }
-            else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) PasteImages(e);
+            else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) gallery.Paste(e);
+            else if (e.Key is Key.Tab or Key.Right && Keyboard.Modifiers == ModifierKeys.None && TakeSuggestion()) e.Handled = true;
         };
-        attach.Click += PickImages;
+        attach.Click += (_, _) => gallery.Pick();
         System.Windows.Automation.AutomationProperties.SetName(attach, "附加图片");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(note, System.Windows.Automation.AutomationLiveSetting.Polite);
         ToolTipService.SetShowOnDisabled(attach, true);
-        send.Click += (_, _) => SendComposer();
+        send.Click += (_, _) => SendClick();
         var inputGrid = new Grid();
         inputGrid.Children.Add(input);
         inputGrid.Children.Add(placeholder);
+        AlignHint(input, placeholder);
+        ShowHint();
         var inputStack = new StackPanel();
-        inputStack.Children.Add(thumbs);
+        inputStack.Children.Add(quotes);
+        inputStack.Children.Add(gallery);
         inputStack.Children.Add(note);
         inputStack.Children.Add(inputGrid);
-        var composerBox = new Border
+        attach.SetResourceReference(StyleProperty, "RoundButton");
+        SendButton.Dress(send);
+        System.Windows.Automation.AutomationProperties.SetName(send, "发送");
+        System.Windows.Automation.AutomationProperties.SetName(input, "消息");
+        var tray = new DockPanel { LastChildFill = false, Margin = new Thickness(2, 2, 2, 0) };
+        DockPanel.SetDock(send, Dock.Right);
+        DockPanel.SetDock(effortBox, Dock.Right);
+        DockPanel.SetDock(modelBox, Dock.Right);
+        SetUpChoices();
+        tray.Children.Add(attach);
+        SetUpActions(inputStack, tray);
+        tray.Children.Add(modeBox);
+        tray.Children.Add(UsageBox());
+        tray.Children.Add(send);
+        tray.Children.Add(effortBox);
+        tray.Children.Add(modelBox);
+        inputStack.Children.Add(tray);
+        var composer = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(31, 34, 40)), BorderBrush = new SolidColorBrush(Color.FromRgb(58, 63, 74)),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(4),
+            Background = Theme.Of(51, 54, 53), CornerRadius = new CornerRadius(20),
+            Padding = new Thickness(10, 7, 8, 8), Margin = new Thickness(20, 8, 20, 16), MaxWidth = 800,
             Child = inputStack
         };
-        var composer = new Grid { Margin = new Thickness(12, 8, 12, 10) };
-        composer.ColumnDefinitions.Add(new ColumnDefinition());
-        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(composerBox, 0);
-        composer.Children.Add(composerBox);
-        Grid.SetColumn(attach, 1);
-        composer.Children.Add(attach);
-        Grid.SetColumn(send, 2);
-        composer.Children.Add(send);
         DockPanel.SetDock(composer, Dock.Bottom);
         panel.Children.Add(top);
         panel.Children.Add(composer);
@@ -528,6 +654,7 @@ internal sealed class TerminalPane : UserControl
         {
             await Run();
             Result = key == null ? "verified" : "会话已结束。";
+            exited = true;
         }
         catch (SetupException ex) { Result = ex.Message; }
         catch { Result = "连接中断或终端入口不可用。请核对连接、CLI 版本和网络；未重放输入。"; }
@@ -566,8 +693,30 @@ internal sealed class TerminalPane : UserControl
                 }
                 else if (key == null && data.ValueKind == JsonValueKind.Object && data.GetProperty("test").GetBoolean())
                     verified.TrySetResult();
-                else if (accepting && data.ValueKind == JsonValueKind.String && !transport.Input(data.GetString()!))
-                    _ = stop.CancelAsync();
+                else if (key != null && data.ValueKind == JsonValueKind.Object)
+                {
+                    if (data.TryGetProperty("open", out var target) && target.ValueKind == JsonValueKind.String)
+                        OpenLink(target.GetString()!, data.TryGetProperty("labelled", out var labelled) && labelled.ValueKind == JsonValueKind.True);
+                    else if (data.TryGetProperty("view", out var shown)) ShowView(shown.GetString());
+                    else if (data.TryGetProperty("picture", out var wanted)) SendPicture(wanted.GetString());
+                    else if (data.TryGetProperty("quote", out var quoted)) QuoteText(quoted.GetString(), data.TryGetProperty("action", out var how) ? how.GetString() : null);
+                    else if (data.TryGetProperty("enlarge", out var large)) OpenPicture(large.GetString());
+                    else if (Asleep) return;
+                    else if (data.TryGetProperty("title", out var name)) { if (CleanTitle(name.GetString()) is { } title) TitleChanged?.Invoke(title); }
+                    else if (data.TryGetProperty("chosen", out var chosenOne)) AnswerDone(chosenOne.ValueKind == JsonValueKind.True);
+                    else if (data.TryGetProperty("ready", out var ready)) PromptChecked(ready.ValueKind == JsonValueKind.True);
+                    else if (data.TryGetProperty("trust", out var answer)) AnswerTrust(answer.GetString());
+                    else if (data.TryGetProperty("changed", out var done)) ChoiceDone(done.ValueKind == JsonValueKind.True);
+                    else if (data.TryGetProperty("state", out var state)) ShowState(state, data);
+                    else if (data.TryGetProperty("restore", out var back)) RestoreText(back.GetString());
+                    else if (data.TryGetProperty("leftover", out var left)) ShowLeftover(left.ValueKind == JsonValueKind.True);
+                }
+                else if (accepting && data.ValueKind == JsonValueKind.String)
+                {
+                    string typed = data.GetString()!;
+                    if (!transport.Input(typed)) _ = stop.CancelAsync();
+                    else if (typed == "\r") Submitted?.Invoke();
+                }
             }
             catch { _ = stop.CancelAsync(); }
         };
@@ -579,16 +728,29 @@ internal sealed class TerminalPane : UserControl
             await verified.Task.WaitAsync(ct);
             return;
         }
-        status.Text = "正在验证 Claude 终端专用授权…";
         stop.CancelAfter(Timeout.Infinite);
+        SendTheme();
+        Theme.Changed += SendTheme;
+        await ShowOpening();
+        if (Pending != null)
+        {
+            UpdateComposer();
+            FocusComposer();
+            request = await Pending().WaitAsync(ct);
+        }
         await Task.Run(() => transport.Run(key, known, request, () => Dispatcher.Invoke(() =>
         {
             if (closing) return;
-            accepting = true;
-            status.Text = "Claude Code  ·  终端已连接";
+            accepting = Connected = true;
+            lifetime.Start();
+            if (transport.Attached && withTools) CheckRejoined();
+            status.Text = heading;
             web.PostWebMessageAsString("start");
+            web.PostWebMessageAsJson(JsonSerializer.Serialize(new { project = project != null }));
+            web.PostWebMessageAsJson(JsonSerializer.Serialize(new { trust = "/home/" + key.User }));
             UpdateComposer();
+            WatchPrompt();
             FocusComposer();
-        }), data => Dispatcher.Invoke(() => { if (!closing) web.PostWebMessageAsString(data); }), ct), ct);
+        }), data => Dispatcher.Invoke(() => { if (!closing) web.PostWebMessageAsString(data); }), ct, FollowChat), ct);
     }
 }

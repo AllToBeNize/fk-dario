@@ -66,7 +66,7 @@ internal sealed class ToolProtocol(
                 annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false }
             }, new {
                 name = "read_text",
-                description = "Read a UTF-8 source or documentation excerpt from the current workstation project. Use a relative path with forward slashes. 1-based lines, up to 2000 lines and 64 KiB per call. Claude Code's permission rules apply before this tool is called.",
+                description = "Read a UTF-8 source or documentation excerpt on the user's Windows workstation. No project selection is needed. Use a local absolute path such as D:/Code/app.cs. All local disks are accessible subject to Windows permissions, text-file filters and link checks; server/network paths are not accepted. 1-based lines, up to 2000 lines and 64 KiB per call. Claude Code's permission rules apply.",
                 inputSchema = new { type = "object", required = new[] { "path" }, additionalProperties = false,
                     properties = new {
                         path = new { type = "string", maxLength = 260 },
@@ -76,7 +76,7 @@ internal sealed class ToolProtocol(
                 annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false }
             }, new {
                 name = "edit_text",
-                description = "Replace old_text with new_text in one allowed project text file on the workstation. By default old_text must match exactly once; set replace_all to true to replace every occurrence. Read the file first and quote the exact current text. The file is changed on the workstation. No extra JustCode confirmation is shown; Claude Code's permission rules apply.",
+                description = "Replace old_text with new_text in one allowed UTF-8 file on the Windows workstation. Use a local absolute path such as D:/Code/app.cs. By default old_text must match exactly once; replace_all replaces every occurrence. Read first and quote the current text. Windows permissions apply. No extra JustCode confirmation is shown; Claude Code's permission rules apply.",
                 inputSchema = new { type = "object", required = new[] { "path", "old_text", "new_text" }, additionalProperties = false,
                     properties = new {
                         path = new { type = "string", maxLength = 260 },
@@ -87,7 +87,7 @@ internal sealed class ToolProtocol(
                 annotations = new { readOnlyHint = false, destructiveHint = true, openWorldHint = false }
             }, new {
                 name = "create_text",
-                description = "Create one new small UTF-8 text file in the current workstation project. The parent directory must already exist and the path must not exist. The file is written on the workstation. Claude Code's permission rules apply.",
+                description = "Create one new small UTF-8 source or documentation file on the Windows workstation, using a local absolute path. The parent directory must already exist and the path must not exist. Windows and Claude Code permissions apply.",
                 inputSchema = new { type = "object", required = new[] { "path", "text" }, additionalProperties = false,
                     properties = new {
                         path = new { type = "string", maxLength = 260 },
@@ -96,16 +96,17 @@ internal sealed class ToolProtocol(
                 annotations = new { readOnlyHint = false, destructiveHint = false, openWorldHint = false }
             }, new {
                 name = "run_command",
-                description = "Run one PowerShell command on the user's Windows workstation with the current project directory as the working directory. The command runs with the user's Windows permissions and its output and exit code are returned. Claude Code's permission rules apply before this tool is called. Prefer glob for finding files and grep for searching their contents; use run_command for building, testing and running programs. Avoid interactive or indefinite processes. Do not use it to access servers.",
+                description = "Run one PowerShell command on the user's Windows workstation with their Windows permissions. Optional working_directory is a local absolute directory; otherwise use the Windows user profile directory. Each call starts a fresh process. Output and exit code are returned. Prefer glob/grep for searching and use this for building, testing and running programs. Avoid interactive or indefinite processes. Do not use it to access servers. Claude Code's permission rules apply.",
                 inputSchema = new { type = "object", required = new[] { "command" }, additionalProperties = false,
                     properties = new {
                         command = new { type = "string", minLength = 1, maxLength = 8192 },
-                        timeout_seconds = new { type = "integer", minimum = 1, maximum = 600 }
+                        timeout_seconds = new { type = "integer", minimum = 1, maximum = 600 },
+                        working_directory = new { type = "string", maxLength = 260 }
                     } },
                 annotations = new { readOnlyHint = false, destructiveHint = true, openWorldHint = true }
             }, new {
                 name = "glob",
-                description = "Find files in the current workstation project using a glob pattern relative to the project root. Supports **, *, ? and [abc]. Use this instead of shell commands to locate files. Returns project-relative paths of source and documentation files; hidden, link and build directories are skipped.",
+                description = "Find source and documentation files on the Windows workstation. Set path to a local absolute directory on any local disk; it defaults to the Windows user profile. Pattern is relative to that directory and supports **, *, ? and [abc]. Returns absolute file paths. Hidden, link and build directories are skipped. Prefer a specific path over scanning a whole disk.",
                 inputSchema = new { type = "object", required = new[] { "pattern" }, additionalProperties = false,
                     properties = new {
                         pattern = new { type = "string", minLength = 1, maxLength = 260 },
@@ -114,7 +115,7 @@ internal sealed class ToolProtocol(
                 annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false }
             }, new {
                 name = "grep",
-                description = "Search text in the current workstation project with a regular expression. Returns project-relative path, 1-based line number and matching line. Use this for code search. Optional path limits the directory; include is a glob such as *.cs or src/**/*.ts; max_results is 1-200. Matching lines that look sensitive are hidden.",
+                description = "Search source/documentation text on the Windows workstation with a regular expression. Set path to a local absolute directory; it defaults to the Windows user profile. Returns absolute file path, 1-based line number and matching line. Include is a relative glob such as *.cs or src/**/*.ts; max_results is 1-200. Hidden, link and build directories are skipped; sensitive matching lines are hidden.",
                 inputSchema = new { type = "object", required = new[] { "pattern" }, additionalProperties = false,
                     properties = new {
                         pattern = new { type = "string", minLength = 1, maxLength = 500 },
@@ -190,7 +191,7 @@ internal sealed class ToolProtocol(
         }
         else if (tool == "run_command")
         {
-            if (!hasArgs || values.EnumerateObject().Any(p => p.Name is not ("command" or "timeout_seconds")) ||
+            if (!hasArgs || values.EnumerateObject().Any(p => p.Name is not ("command" or "timeout_seconds" or "working_directory")) ||
                 !values.TryGetProperty("command", out var commandValue) || commandValue.ValueKind != JsonValueKind.String)
                 return Error(-32602);
             string commandText = commandValue.GetString()!;
@@ -201,7 +202,14 @@ internal sealed class ToolProtocol(
                 return Error(-32602);
             if (commandText.Trim().Length == 0 || Encoding.UTF8.GetByteCount(commandText) > 8192)
                 return Error(-32602);
-            commandRequest = new CommandRequest(commandText, timeout);
+            string? workingDirectory = null;
+            if (values.TryGetProperty("working_directory", out var workingValue))
+            {
+                if (workingValue.ValueKind != JsonValueKind.String) return Error(-32602);
+                workingDirectory = workingValue.GetString()!;
+                if (!new ReadRequest(workingDirectory, 1, 1).Valid) return Error(-32602);
+            }
+            commandRequest = new CommandRequest(commandText, timeout, workingDirectory);
         }
         else if (tool == "glob")
         {

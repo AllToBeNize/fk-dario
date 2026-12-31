@@ -1,0 +1,8 @@
+<Project>
+  <!-- Session entry files deployed by EntryUpdate.cs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)entry.py" LogicalName="entry.py" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\gateway\terminal.py" LogicalName="gateway/terminal.py" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\gateway\status.py" LogicalName="gateway/status.py" />
+  </ItemGroup>
+</Project>

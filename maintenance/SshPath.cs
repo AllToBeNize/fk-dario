@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 
 namespace JustCode;
 
@@ -15,6 +17,17 @@ internal sealed class SshPath(ProxyTypes type, string? address = null, int port 
     internal ConnectionInfo For(string host, int sshPort, string user, AuthenticationMethod auth) =>
         type == ProxyTypes.None ? new(host, sshPort, user, auth) :
         new(host, sshPort, user, type, address, port, "", "", auth);
+
+    // Do not expose raw SSH exceptions: they can contain endpoint/account details.
+    // In particular a timeout is not evidence that a saved key was rejected.
+    internal static SetupException ConnectionFailure(Exception error, bool hostRejected, string keyKind) => new(
+        hostRejected ? "SSH 主机指纹不匹配。连接已停止，请先独立核实服务器。" :
+        error is SshAuthenticationException ? $"SSH 公钥认证失败。请核对服务器上的{keyKind}公钥授权和账户状态。" :
+        error is SshOperationTimeoutException or OperationCanceledException or TimeoutException
+            ? "SSH 连接超时，尚未完成身份验证。请检查服务器地址、端口和直连网络；本机密钥已保留。" :
+        error is SocketException || error.InnerException is SocketException
+            ? "无法连接 SSH 服务器。请检查服务器地址、端口和直连网络。" :
+        "SSH 握手未完成。请检查服务器状态和网络连接，本机密钥已保留。");
 
     internal static SshPath? Resolve(Uri target, IWebProxy proxy)
     {

@@ -20,14 +20,14 @@ argv, env = terminal.launch(req, project, device, "/fixture")
 assert argv[-1] == "/etc/justcode/" + device + ".json"
 assert argv[argv.index("--permission-mode") + 1] == "default"
 assert "--restricted" not in argv and "--allowedTools" not in argv
-assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv
+assert argv[argv.index("--tools") + 1] == "AskUserQuestion" and "--strict-mcp-config" in argv
 assert env["JUSTCODE_SESSION"] == req["link"]
 plan, _ = terminal.launch({**req, "mode": "plan"}, project, device, "/fixture")
 assert plan[plan.index("--permission-mode") + 1] == "plan" and "--restricted" not in plan
 allpass, _ = terminal.launch({**req, "mode": "allpass"}, project, device, "/fixture")
 assert allpass[allpass.index("--permission-mode") + 1] == "bypassPermissions"
 assert "--restricted" not in allpass
-assert allpass[allpass.index("--tools") + 1] == "" and "--strict-mcp-config" in allpass
+assert allpass[allpass.index("--tools") + 1] == "AskUserQuestion" and "--strict-mcp-config" in allpass
 assert allpass[allpass.index("--mcp-config") + 1] == "/etc/justcode/" + device + ".json"
 for bad in (dict(project="b"*32), dict(link="../"), dict(mode="bypassPermissions"),
             dict(model="--help"), dict(resume=1), dict(command="other")):

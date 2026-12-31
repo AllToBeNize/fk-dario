@@ -52,6 +52,13 @@ internal sealed class SessionImages
         pending.Clear();
     }
 
+    // Unsent images only. IDs stay the same and still cannot be read before sending.
+    internal void MovePendingTo(SessionImages other)
+    {
+        other.pending.AddRange(pending);
+        pending.Clear();
+    }
+
     internal ImageAnswer Find(ImageRequest request) => sent.TryGetValue(request.Id, out var image)
         ? new ImageAnswer(true, "", image.MimeType, image.Data)
         : new ImageAnswer(false, "Unknown image");

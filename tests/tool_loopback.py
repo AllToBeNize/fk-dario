@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,11 @@ class Fixture(paramiko.ServerInterface):
             channel.sendall(("ready " + msg["connection"] + "\n").encode())
             reader = peer.makefile("rb")
 
+            if self.case == "heartbeat":
+                for _ in range(4):
+                    channel.sendall(b"alive\n")
+                    time.sleep(.15)
+
             if self.case == "pipeline":
                 peer.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                     "params": {"protocolVersion": "2025-11-25"}}).encode() + b"\n")
@@ -116,7 +122,7 @@ class Fixture(paramiko.ServerInterface):
             rpc("tools/call", 6, name="request_text", arguments={})
             # Drop the link with an approval outstanding. No reply may cross into a later session.
             assert client.stdout.readline().strip() == "approval pending"
-            if self.case == "normal":
+            if self.case in ("normal", "heartbeat"):
                 channel.send_exit_status(0)
                 channel.close()
             assert not peer.recv(1)
@@ -124,11 +130,18 @@ class Fixture(paramiko.ServerInterface):
 
 class TerminalFixture(Fixture):
     def check_channel_exec_request(self, channel, command):
-        assert command == b"justcode-terminal-v1"
-        self.ready.set()
+        if command == b"justcode-terminal-v1":
+            self.ready.set()
+        else:
+            assert command == b"justcode-terminal-v2"
         return True
 
     def run(self, transport, client):
+        # An older entry ends without a word when it does not know the command.
+        unknown = transport.accept(8)
+        assert unknown
+        unknown.send_exit_status(1)
+        unknown.close()
         channel = transport.accept(8)
         assert channel and self.ready.wait(6) and self.auth
         channel.settimeout(6)
@@ -139,6 +152,9 @@ class TerminalFixture(Fixture):
         text = base64.b64decode(json.loads(reader.readline()))
         assert text.decode() == "中文\r"
         channel.sendall(text)
+        if self.case == "terminal-cancel":
+            assert not reader.readline()
+            return
         channel.send_exit_status(0)
         channel.close()
 
@@ -150,12 +166,13 @@ def check(case):
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(10)
-        client = subprocess.Popen(["dotnet", "tests/bin/Release/net9.0-windows/Loopback.dll", "terminal" if case == "terminal" else "bridge"],
+        terminal = case in ("terminal", "terminal-cancel")
+        client = subprocess.Popen(["dotnet", "tests/bin/Release/net9.0-windows/Loopback.dll", "terminal" if terminal else "bridge"],
                                   cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         try:
             client.stdin.write(f"{temp}\n{listener.getsockname()[1]}\n{pin}\n{case}\n")
             client.stdin.close()
-            if case == "terminal":
+            if terminal:
                 fixture = TerminalFixture(dict(Device="fixture", PublicKey=client.stdout.readline().strip()), case)
             else:
                 fixture = Fixture(json.loads(client.stdout.readline()), case)
@@ -165,8 +182,8 @@ def check(case):
                 transport.start_server(server=fixture)
                 fixture.run(transport, client)
                 assert client.wait(timeout=10) == 0
-                expected = "3" if case in ("normal", "cancel") else "2" if case == "pipeline" else "0"
-                assert case == "terminal" or client.stdout.readline().strip() == expected
+                expected = "3" if case in ("normal", "cancel", "heartbeat") else "2" if case == "pipeline" else "0"
+                assert terminal or client.stdout.readline().strip() == expected
         finally:
             if client.poll() is None:
                 client.kill()
@@ -175,5 +192,5 @@ def check(case):
 
 
 if __name__ == "__main__":
-    for name in ("terminal", "pipeline", "normal", "wrong-project", "denied", "cancel"):
+    for name in ("terminal", "terminal-cancel", "pipeline", "heartbeat", "normal", "wrong-project", "denied", "cancel"):
         check(name)

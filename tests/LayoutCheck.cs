@@ -10,10 +10,192 @@ namespace JustCode;
 // Debug build only. Exercise the same WPF controls with synthetic data and no SSH session.
 public partial class MainWindow
 {
+    // Resolves synthetic links only. Nothing is opened.
+    private static void CheckLinks(string folder)
+    {
+        static void Require(bool condition, string name) { if (!condition) throw new InvalidOperationException("link " + name); }
+        static bool Rejected(string target, string? project = null)
+        {
+            try { LocalLinks.Resolve(target, project); return false; }
+            catch (SetupException) { return true; }
+        }
+        foreach (var name in new[] { "a.cs", "tool.exe", "macro.docm", "图 1.png" }) File.WriteAllText(Path.Combine(folder, name), "fixture");
+        string At(string name) => Path.Combine(folder, name);
+        var code = LocalLinks.Resolve(At("a.cs").Replace('\\', '/') + ":12:3");
+        Require(code == new LinkTarget(LinkKind.Text, At("a.cs"), 12, 3), "position");
+        Require(LocalLinks.Resolve(At("a.cs") + "#L7").Line == 7, "anchor");
+        Require(LocalLinks.Resolve("./a.cs:4", folder).Path == At("a.cs"), "relative");
+        Require(LocalLinks.Resolve(new Uri(At("图 1.png")).AbsoluteUri) == new LinkTarget(LinkKind.Document, At("图 1.png")), "file uri");
+        Require(LocalLinks.Resolve(At("tool.exe")).Kind == LinkKind.Reveal, "program");
+        Require(LocalLinks.Resolve(At("macro.docm")).Kind == LinkKind.Reveal, "macro");
+        Require(LocalLinks.Resolve(folder).Kind == LinkKind.Folder, "folder");
+        Require(LocalLinks.Resolve("http://localhost:5173/a").Kind == LinkKind.Web, "web");
+        foreach (var bad in new[] { @"\\server\share\a.txt", "//server/share/a.txt", @"\\?\C:\Windows", "file://server/share/a.txt",
+                     "/etc/passwd", "javascript:alert(1)", "ms-settings:display", "https://user@example.test/", "a.cs", At("a.cs") + ":stream", At("missing.cs"), "" })
+            Require(Rejected(bad), "accepted " + bad);
+        Require(Rejected("../outside.cs", folder), "escape");
+    }
+
+    // A real card over the off-screen window: it covers the window, and each way out gives the right answer.
+    private async Task CheckFloating()
+    {
+        async Task<bool> Answer(Action<Floating> act)
+        {
+            string problem = "not shown";
+            _ = Dispatcher.BeginInvoke(async () =>
+            {
+                await Task.Delay(150);
+                if (OwnedWindows.OfType<Floating>().SingleOrDefault() is not { } layer) return;
+                var face = (FrameworkElement)Content;
+                problem = Math.Abs(layer.ActualWidth - face.ActualWidth) > 2 || Math.Abs(layer.ActualHeight - face.ActualHeight) > 2 ? $"size {layer.RenderSize} {face.RenderSize}" : "";
+                try { act(layer); } catch (Exception ex) { problem = ex.Message; }
+                layer.Away();
+            });
+            bool answer = Floating.Ask(this, "合成内容", "合成标题", "确定");
+            await Task.Delay(50);
+            if (problem.Length > 0) throw new InvalidOperationException("floating " + problem);
+            return answer;
+        }
+        static Border CardOf(Floating layer) => (Border)((Grid)layer.Content).Children[1];
+        static Button Choice(Floating layer, int index) => ((DockPanel)CardOf(layer).Child).Children.OfType<StackPanel>().Single().Children.OfType<Button>().ElementAt(index);
+        if (!await Answer(layer => Choice(layer, 1).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)))) throw new InvalidOperationException("floating yes");
+        if (await Answer(layer => Choice(layer, 0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)))) throw new InvalidOperationException("floating no");
+        if (await Answer(layer =>
+            {
+                if (CardOf(layer).ActualWidth is < 200 or > 490 || CardOf(layer).ActualHeight > 300) throw new InvalidOperationException("card " + CardOf(layer).RenderSize);
+                ((Border)((Grid)layer.Content).Children[0]).RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent });
+                if (layer.IsVisible) throw new InvalidOperationException("outside click");
+            })) throw new InvalidOperationException("floating outside");
+    }
+
+    // A conversation joined in the background starts without ever having been visible. Then what the server reports is applied.
+    private async Task CheckJoined()
+    {
+        var pane = new TerminalPane(null, "", "", false) { Visibility = Visibility.Hidden };
+        if (TerminalHost.IsVisible) throw new InvalidOperationException("the start page should be shown");
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pane.Ended += _ => ended.TrySetResult();
+        TerminalHost.Children.Add(pane);
+        try { await ended.Task.WaitAsync(TimeSpan.FromSeconds(25)); }
+        catch (TimeoutException) { throw new InvalidOperationException("a hidden conversation did not load"); }
+        if (pane.Result != "verified") throw new InvalidOperationException("hidden conversation: " + pane.Result);
+        TerminalHost.Children.Remove(pane);
+        pane.DisposeView();
+        var id = Guid.NewGuid();
+        rested.Add(id);
+        dropped.Add(Guid.NewGuid());
+        SeenRunning([id]);
+        if (!remote.SetEquals([id]) || !rested.Contains(id) || dropped.Count != 0 || lives.Count != 0) throw new InvalidOperationException("running report");
+        SeenRunning([]);
+        if (remote.Count != 0 || rested.Count != 0) throw new InvalidOperationException("ended report");
+        using var request = JsonDocument.Parse(SessionPanel.JoinRequest("p", new SessionShortcut(id, "合成", new SessionChoice(0, 0, 2))));
+        if (request.RootElement.EnumerateObject().Count() != 8 || !request.RootElement.GetProperty("join").GetBoolean() ||
+            request.RootElement.GetProperty("mode").GetString() != "default") throw new InvalidOperationException("join request");
+    }
+
+    // Shows the real window off screen and opens each choice the way a click does. No connection is made.
+    internal async Task CheckPopups()
+    {
+        SessionDesk.OpenSession = null;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = SystemParameters.VirtualScreenLeft - 4096;
+        Top = SystemParameters.VirtualScreenTop - 4096;
+        ShowActivated = ShowInTaskbar = false;
+        DailyTab.IsChecked = true;
+        Show();
+        BindShortcuts();
+        await Task.Delay(300);
+        // One top row: content starts at the window edge and the buttons end at the right one.
+        var corner = CloseWindow.TransformToAncestor(this).TransformBounds(new Rect(CloseWindow.RenderSize));
+        if (corner.Top > 2 || corner.Height < 46 || Math.Abs(corner.Right - ActualWidth) > 2) throw new InvalidOperationException($"window buttons {corner} {ActualWidth}");
+        AskInNew("合成引用");
+        UpdateLayout();
+        if (homeQuotes is not { Count: 1, ActualHeight: > 40 } || !HomeNewSession.IsEnabled) throw new InvalidOperationException("home quote");
+        homeQuotes.Clear();
+        // The gear stays exclusive with the other pages and sits at the bottom, with the look button above it.
+        double At(FrameworkElement part) => part.TransformToAncestor(this).Transform(new Point()).Y;
+        if (DailyTab.IsChecked != true || ConfigTab.IsChecked == true || !(At(DailyTab) < At(NetworkTab) && At(NetworkTab) < At(LookButton) && At(LookButton) < At(ConfigTab)) ||
+            At(ConfigTab) < ActualHeight - 130) throw new InvalidOperationException("rail");
+        await CheckFloating();
+        await CheckJoined();
+        TerminalPane.CheckTab(TerminalHost);
+        var look = Theme.Chosen;
+        Theme.Apply(new Theme.Look(2, null, null, 1.27));
+        UpdateLayout();
+        if (HomeInput.FontSize != 19 || HomePlaceholder.FontSize != 19 || Theme.TextFonts.Count == 0 || Theme.CodeFonts.Count == 0) throw new InvalidOperationException("font size");
+        await Task.Delay(100);
+        var large = HomeInput.GetRectFromCharacterIndex(0);
+        var largeHint = HomePlaceholder.TransformToVisual(HomeInput).Transform(new Point());
+        if (Math.Abs(largeHint.X - large.X) > 1.5 || Math.Abs(largeHint.Y + HomePlaceholder.ActualHeight / 2 - large.Y - large.Height / 2) > 1.5) throw new InvalidOperationException("large hint");
+        Theme.Apply(look);
+        LookButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(200);
+        Theme.Check(key => ((System.Windows.Media.SolidColorBrush)(key == "1F2120" ? SessionDesk.Background : FindResource("C" + key))).Color);
+        // The hint must sit where the caret is, without any help from the test.
+        var caret = HomeInput.GetRectFromCharacterIndex(0);
+        var hint = HomePlaceholder.TransformToVisual(HomeInput).Transform(new Point());
+        if (HomeInput.Text.Length > 0 || caret.IsEmpty || Math.Abs(hint.X - caret.X) > 1.5 || Math.Abs(hint.Y + HomePlaceholder.ActualHeight / 2 - caret.Y - caret.Height / 2) > 1.5)
+            throw new InvalidOperationException($"hint {hint} {HomePlaceholder.ActualHeight} caret {caret}");
+        foreach (var choice in new[] { HomeMode, HomeModel, HomeEffort, HomeProject })
+        {
+            var hit = InputHitTest(choice.TransformToAncestor(this).Transform(
+                new Point(choice.ActualWidth / 2, choice.ActualHeight / 2))) as DependencyObject;
+            string path = "";
+            System.Windows.Controls.Primitives.ToggleButton? toggle = null;
+            while (hit != null && hit != choice)
+            {
+                path += hit.GetType().Name + "<";
+                toggle ??= hit as System.Windows.Controls.Primitives.ToggleButton;
+                hit = VisualTreeHelper.GetParent(hit);
+            }
+            if (hit == null || toggle == null) throw new InvalidOperationException($"{choice.Name} blocked: {path}");
+            toggle.IsChecked = true;
+            await Task.Delay(300);
+            var popup = (System.Windows.Controls.Primitives.Popup)choice.Template.FindName("PART_Popup", choice);
+            var item = choice.ItemContainerGenerator.ContainerFromIndex(1) as FrameworkElement;
+            if (!choice.IsDropDownOpen || !popup.IsOpen || item is not { ActualHeight: > 10, ActualWidth: > 10 })
+                throw new InvalidOperationException($"{choice.Name}: open {choice.IsDropDownOpen}, popup {popup.IsOpen}, item {item?.RenderSize}");
+            choice.IsDropDownOpen = false;
+            await Task.Delay(50);
+        }
+        // An image alone can start a conversation, and it stays with its own draft.
+        homeGallery!.Images.Add(SessionImages.Normalize(File.ReadAllBytes(Path.GetFullPath("tests/obj/visual/connect.png"))));
+        homeGallery.Refresh();
+        await Task.Delay(100);
+        if (!HomeNewSession.IsEnabled || homeGallery.ActualHeight < 64 || !HomeAttach.IsEnabled) throw new InvalidOperationException("home image");
+        var moved = new SessionImages();
+        string imageId = homeGallery.Images.Pending[0].Key;
+        homeGallery.Images.MovePendingTo(moved);
+        if (moved.Pending.Single().Key != imageId || moved.Find(new ImageRequest(imageId)).Ok || homeGallery.Images.Pending.Count != 0)
+            throw new InvalidOperationException("image transfer");
+        homeGallery.Refresh();
+        UsageChanged(new UsageInfo(23, "2 小时 13 分钟", 85, null, 35, "71k / 200k", 1.2, 7, 40, 51));
+        await Task.Delay(100);
+        if (SessionDesk.FiveReset.Text != "2h 13m 后重置" || SessionDesk.FiveReset.ActualWidth > SessionDesk.FiveBar.ActualWidth ||
+            SessionDesk.WeekReset.Visibility != Visibility.Collapsed || SessionDesk.FiveBar.ActualHeight > 4 || SessionDesk.FiveBar.ActualWidth > 90) throw new InvalidOperationException("limit reset");
+        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.WeekBar.Value != 85 || SessionDesk.Limits.ActualHeight < 15 ||
+            Vitals.Visibility != Visibility.Visible || !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 51%"))
+            throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.WeekBar.Value}, " +
+                $"{SessionDesk.Limits.ActualHeight}, {Vitals.Visibility}, {System.Windows.Automation.AutomationProperties.GetName(Vitals)}");
+        void Hover(RoutedEvent type) => SessionDesk.Limits.RaiseEvent(new System.Windows.Input.MouseEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = type });
+        Hover(System.Windows.Input.Mouse.MouseEnterEvent);
+        await Task.Delay(100);
+        if (!SessionDesk.LimitsCard.IsOpen || !SessionDesk.LimitsCard.Text.Contains("已用 23%")) throw new InvalidOperationException("limits hover");
+        Hover(System.Windows.Input.Mouse.MouseLeaveEvent);
+        if (SessionDesk.LimitsCard.IsOpen) throw new InvalidOperationException("limits hover stays");
+        UsageChanged(null);
+        if (Vitals.Visibility != Visibility.Collapsed || SessionDesk.FiveText.Text != "23%") throw new InvalidOperationException("stale load");
+        HomeModel.SelectedIndex = 2;
+        HomeMode.SelectedIndex = 1;
+        await Task.Delay(50);
+        if (SessionDesk.Choice.Model != 2 || SessionDesk.Choice.Mode != 1) throw new InvalidOperationException("choice not saved");
+    }
+
     internal void CheckLayout()
     {
         SessionDesk.OpenSession = null;
-        workspace = null;
+        workspace = LocalExcerpt.WorkstationScope;
         var root = (FrameworkElement)Content;
         var output = Path.GetFullPath("tests/obj/visual");
         Directory.CreateDirectory(output);
@@ -39,11 +221,15 @@ public partial class MainWindow
         Render("daily", 810, 555);
         if (!OpenCli.IsTabStop || !PrepareCli.Focusable || !ResumeCli.IsTabStop) throw new InvalidOperationException();
         OpenCli.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (!CliStatus.Text.Contains("选择本机项目") || terminal != null) throw new InvalidOperationException();
-        Render("terminalMissingProject",810,555);
+        if (!CliStatus.Text.Contains("指纹") || terminal != null) throw new InvalidOperationException();
+        Render("terminalMissingAuthorization",810,555);
         DayHost.Text = "192.0.2.10";
         var profile = Directory.CreateDirectory(Path.Combine(output,Guid.NewGuid().ToString("N"))).FullName;
         SessionDesk.Bind("device-a/project-a",null,profile);
+        CheckLinks(profile);
+        if (SessionDesk.Sessions.Items.Count != 0 || SessionDesk.CurrentId != Guid.Empty)
+            throw new InvalidOperationException("new conversation must not be recorded before sending");
+        SessionDesk.Create("会话 1", null);
         SessionDesk.Model.SelectedIndex = 1;
         SessionDesk.Effort.SelectedIndex = 3;
         SessionDesk.Mode.SelectedIndex = 1;
@@ -52,6 +238,50 @@ public partial class MainWindow
         Click(SessionDesk.RenameShortcut);
         Click(SessionDesk.Defaults);
         Click(SessionDesk.AddSession);
+        if (SessionDesk.Sessions.Items.Count != 1 || SessionDesk.CurrentId != Guid.Empty || SessionDesk.CanResume)
+            throw new InvalidOperationException("draft");
+        HomeInput.Text = "合成草稿";
+        SessionDesk.Sessions.SelectedIndex = 0;
+        if (HomeInput.Text != "" || HomeTitle.Text != "本机示例") throw new InvalidOperationException("draft leaked");
+        Click(SessionDesk.AddSession);
+        if (HomeInput.Text != "合成草稿") throw new InvalidOperationException("draft lost");
+        // No saved fingerprint for this synthetic host: sending fails, keeps the text and records nothing.
+        Click(HomeNewSession);
+        if (HomeInput.Text != "合成草稿" || !HomeNote.Text.Contains("指纹") || HomeNote.Visibility != Visibility.Visible ||
+            SessionDesk.Sessions.Items.Count != 1 || terminal != null) throw new InvalidOperationException("failed start");
+        SessionDesk.Draft(profile);
+        if (!HomeTitle.Text.Contains(Path.GetFileName(profile)) || HomeProject.SelectedItem?.ToString() != Path.GetFileName(profile))
+            throw new InvalidOperationException("project");
+        foreach (var (width, height) in new[] { (810, 555), (1120, 805) })
+        {
+            Render("home" + width, width, height);
+            foreach (FrameworkElement part in new FrameworkElement[] { HomeInput, HomeMode, HomeModel, HomeEffort, HomeNewSession, HomeProject })
+            {
+                var area = part.TransformToAncestor(root).TransformBounds(new Rect(part.RenderSize));
+                if (area.Width < 24 || area.Height < 24 || area.Left < 0 || area.Right > width || area.Bottom > height)
+                    throw new InvalidOperationException($"{part.Name} outside {width}: {area}");
+            }
+            var input = HomeBox.TransformToAncestor(root).TransformBounds(new Rect(HomeBox.RenderSize));
+            if (input.Bottom < height - 60) throw new InvalidOperationException("composer is not at the bottom");
+        }
+        if (SessionPanel.TitleFrom("\n 第一行\n第二行") != "第一行" || SessionPanel.TitleFrom(new string('长', 80)).Length > 36 ||
+            FirstMessage("/model", profile) != "/model" || !FirstMessage("改一下", profile).EndsWith("\n改一下") ||
+            FirstMessage("改一下", null) != "改一下") throw new InvalidOperationException("first message");
+        HomeInput.Clear();
+        SessionDesk.Create("会话 2", profile);
+        if (SessionDesk.CanResume) throw new InvalidOperationException("never started");
+        SessionDesk.MarkUsed(SessionDesk.CurrentId);
+        if (!SessionDesk.CanResume) throw new InvalidOperationException("started");
+        SessionDesk.SetLive(new() { [SessionDesk.CurrentId] = "● 处理中", [Guid.NewGuid()] = "● 处理中" });
+        if (SessionDesk.Sessions.Items.Cast<SessionRow>().Count(x => x.Live) != 1) throw new InvalidOperationException("live row");
+        SessionDesk.Create("新对话", null);
+        var unnamed = SessionDesk.CurrentId;
+        SessionDesk.MarkUsed(unnamed, "帮我改一下登录页\n第二行");
+        SessionDesk.SuggestTitle(unnamed, "不应覆盖");
+        if (SessionDesk.CurrentLabel != "帮我改一下登录页") throw new InvalidOperationException("first message title: " + SessionDesk.CurrentLabel);
+        SessionDesk.Discard(unnamed);
+        SessionDesk.Sessions.SelectedIndex = 0;
+        SessionDesk.SetLive([]);
         Click(SessionDesk.Launch);
         using (var launch = JsonDocument.Parse(SessionDesk.LaunchRequest(new string('a',32),true,null)))
         {
@@ -64,11 +294,14 @@ public partial class MainWindow
             proposed.Contains("本机示例") || !SessionDesk.Insert.Focusable || !AllowText.IsTabStop)
             throw new InvalidOperationException("shortcut settings");
         SessionDesk.Bind("device-a/project-b",null,profile);
-        if (SessionDesk.Sessions.Items.Count != 1 || SessionDesk.Model.SelectedIndex != 0)
+        if (SessionDesk.Sessions.Items.Count != 0 || SessionDesk.Model.SelectedIndex != 0)
             throw new InvalidOperationException("cross project");
         SessionDesk.Bind("device-b/project-a",null,profile);
-        if (SessionDesk.Sessions.Items.Count != 1) throw new InvalidOperationException("cross device");
+        if (SessionDesk.Sessions.Items.Count != 0) throw new InvalidOperationException("cross device");
         SessionDesk.Bind("device-a/project-a",null,profile);
+        if (SessionDesk.Sessions.Items.Count != 2 || SessionDesk.CurrentId != Guid.Empty || SessionDesk.Folders.Single() != profile)
+            throw new InvalidOperationException("reload");
+        SessionDesk.Sessions.SelectedIndex = 0;
         Click(SessionDesk.Launch);
         if (SessionDesk.Preview.Text != proposed || SessionDesk.Sessions.Items.Count != 2)
             throw new InvalidOperationException("shortcut reload");
@@ -82,7 +315,38 @@ public partial class MainWindow
         if (!SessionDesk.Preview.Text.Contains("--mcp-config")) throw new InvalidOperationException("tool command");
         SessionDesk.SetLink(null,null);
         if (SessionDesk.Preview.Text != "") throw new InvalidOperationException("expired command");
+        SessionDesk.ShowLimits(new UsageInfo(17, "3 小时 39 分钟", 3, "1 天 14 小时", 60, "240k / 1000k", 12.24, 3, 27, 17));
+        DisplayStats("直连", new LiveStats(52, 4.1, 1084000, 4096000, 6710886, 39531315));
         Render("sessions", 1120, 805);
+        void Header(int width)
+        {
+            var area = Vitals.TransformToAncestor(root).TransformBounds(new Rect(Vitals.RenderSize));
+            var state = StatusName.TransformToAncestor(root).TransformBounds(new Rect(StatusName.RenderSize));
+            double right = 0;
+            foreach (FrameworkElement cell in Vitals.Children)
+            {
+                var part = cell.TransformToAncestor(root).TransformBounds(new Rect(cell.RenderSize));
+                if (part.Width < 24 || part.Left < right || part.Bottom > 60) throw new InvalidOperationException($"header cell {width}: {part}");
+                right = part.Right;
+            }
+            if (area.Left < 150 || right > state.Left || area.Height > 46) throw new InvalidOperationException($"header {width}: {area} {state}");
+        }
+        Header(1120);
+        Render("sessionsNarrow", 810, 555);
+        Header(810);
+        using (var sizes = System.Text.Json.JsonDocument.Parse("""{"size":{"cores":2,"model":"Synthetic CPU","memory":[1097728,3984588],"disk":[6710886,39531315]}}"""))
+            Vitals.DisplayShares(3, 27, 17, "52 ms", false, ServerSize.Parse(sizes.RootElement));
+        string vitals = System.Windows.Automation.AutomationProperties.GetName(Vitals);
+        if (!vitals.Contains("2 核") || !vitals.Contains("1/3.8G") || !vitals.Contains("6.4/37.7G")) throw new InvalidOperationException("vitals " + vitals);
+        Render("sessionsDelay", 810, 555);
+        var alone = new ServerStatus();
+        int asked = 0;
+        alone.EnableRequested += () => asked++;
+        alone.DisplayShares(1, 2, 3, "5 ms", offer: true);
+        if (!System.Windows.Automation.AutomationProperties.GetName(alone).Contains("点击启用")) throw new InvalidOperationException("offer");
+        Header(810);
+        if (!System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("延迟 52 ms")) throw new InvalidOperationException("delay");
+        DisplayStats(null, null);
         ToggleTools(true);
         ToolStatus.Text = "MCP 已就绪 · 等待请求，逐次审批。";
         ApprovalPane.Visibility = Visibility.Visible;

@@ -43,6 +43,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Theme.Load();
         if (e.Args.SequenceEqual(new[] { "--terminal-test" }))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -64,7 +65,9 @@ public partial class App : Application
 #if DEBUG
         if (e.Args.SequenceEqual(new[] { "--layout-test" }))
         {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             new MainWindow().CheckLayout();
+            await new MainWindow().CheckPopups();
             Shutdown(0);
             return;
         }
@@ -81,18 +84,14 @@ public partial class App : Application
             return;
         }
         var main = new MainWindow();
-        bool reconnect = false;
+        bool reconnect = false, monitor = false;
+        bool reopen = e.Args.SequenceEqual(new[] { "--tools", "--reopen" });
         // Optional address for this launch only. Never initiate a connection or accept a host key.
-        if (e.Args.SequenceEqual(new[] { "--tools" }))
+        if (reopen || e.Args.SequenceEqual(new[] { "--tools" }))
         {
-            // Daily startup can prefill a known address without signing in as administrator.
-            try
-            {
-                var address = AddressProfile.Load(AddressProfile.Location);
-                main.DayHost.Text = address.Host;
-                main.DayPort.Text = address.Port.ToString();
-            }
-            catch { /* Missing or unreadable preference: allow manual entry. */ }
+            // Daily startup fills in the known address. The administrator signs in only when settings are opened.
+            monitor = main.LoadProfile();
+            if (monitor) main.SignInOnSettings();
             var target = Environment.GetEnvironmentVariable("JUSTCODE_SSH_HOST");
             if (target is { Length: > 0 and <= 253 } && Uri.CheckHostName(target) != UriHostNameType.Unknown)
             {
@@ -115,6 +114,8 @@ public partial class App : Application
         main.LoadWorkspace();
         main.BindShortcuts();
         main.Show();
+        if (monitor) main.MonitorServer();
+        if (reopen) main.SessionDesk.ReopenLast();
         if (reconnect) await main.ConnectAtStartup();
     }
 }

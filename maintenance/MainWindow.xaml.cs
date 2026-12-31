@@ -185,7 +185,7 @@ public partial class MainWindow : Window
         EntryOptions.IsExpanded = false;
         ResetLink();
         AcceptState(data);
-        if (DayHost.Text.Length == 0 && toolStop == null && workspace == null)
+        if (DayHost.Text.Length == 0 && toolStop == null)
         {
             DayHost.Text = Host.Text.Trim();
             DayPort.Text = Port.Text.Trim();
@@ -435,6 +435,10 @@ public partial class MainWindow : Window
 
     internal async Task CheckOffline()
     {
+        if (workspace != LocalExcerpt.WorkstationScope) throw new InvalidOperationException("project still required");
+        await StartSessionAsync(false);
+        if (!HomeNote.Text.Contains("指纹") || HomeNote.Text.Contains("选择本机项目") || terminal != null || toolStop != null)
+            throw new InvalidOperationException("missing fingerprint was not shown before network access");
         using var data = JsonDocument.Parse("""
         {"addresses":[],"os":"Ubuntu","arch":"x86_64","memory":4096,"free":16384,"lang":"en_US.UTF-8",
          "cpu":2,"active":false,"reboot":false,"ingress":{},"git":"2","tmux":"",
@@ -620,6 +624,14 @@ public partial class MainWindow : Window
             if (commandAnswer == null || !commandAnswer.Ok || !commandAnswer.Message.Contains("class B") ||
                 !File.Exists(Path.Combine(editLog, "operations.jsonl")))
                 throw new InvalidOperationException();
+            workspace = LocalExcerpt.WorkstationScope;
+            var allRead = await RequestText(lease, new ReadRequest(sample, 1, 1), lease.Token);
+            if (allRead != "class B {}") throw new InvalidOperationException("unbound workstation read");
+            using var disconnected = new CancellationTokenSource();
+            var offlineWrite = await RequestEdit(disconnected, new EditRequest(sample, "B", "C", false), disconnected.Token);
+            var offlineCommand = await RequestCommand(disconnected, new CommandRequest("throw 'must not run'", 1, editRoot), disconnected.Token);
+            if (offlineWrite?.Applied != false || offlineCommand?.Ok != false || File.ReadAllText(sample) != "class B {}\n")
+                throw new InvalidOperationException("offline workstation executed a request");
         }
         finally
         {

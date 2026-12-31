@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JustCode 会话界面设计样稿（离线，全部为虚构数据）</title>
+<style>
+:root{--bg:#181a19;--side:#1f2120;--card:#262928;--input:#333635;--line:#343837;--hover:#2b2e2d;--active:#363a38;
+--text:#eceeed;--sub:#a9afac;--accent:#8fbbff;--warn:#f0a35e;--ok:#5fcf8a;--bad:#f08078}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:14px/1.55 "Microsoft YaHei UI",sans-serif;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;border-radius:7px;padding:5px 9px;cursor:pointer;min-height:28px}
+button:hover{background:var(--hover)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.demo{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:5px 12px;background:#2a2536;color:#d6cdf0;font-size:12px}
+.demo button{background:#3b344d;font-size:12px}
+.app{flex:1;display:flex;min-height:0}
+.side{width:264px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:10px 8px}
+.app.fold .side{display:none}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:2px 8px 8px;font-weight:600;font-size:16px}
+.nav{display:flex;width:100%;justify-content:space-between;text-align:left;padding:7px 9px}
+kbd{font:12px Consolas,monospace;color:var(--sub)}
+.search{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 9px;margin:4px 0}
+.list{flex:1;overflow:auto;margin-top:8px}
+.group{display:flex;justify-content:space-between;align-items:center;color:var(--sub);font-size:13px;padding:8px 4px 2px 9px}
+.item{display:flex;align-items:center;border-radius:8px}
+.item:hover,.item:focus-within{background:var(--hover)}.item.on{background:var(--active)}
+.item .open{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 4px 6px 18px}
+.item .open:hover{background:none}.item .tag{font-size:12px;color:var(--sub);padding-right:8px;white-space:nowrap}
+.item .tag.run{color:var(--accent)}.item .tag.wait{color:var(--warn)}
+.item .more{opacity:0;padding:2px 8px}.item:hover .more,.item .more:focus{opacity:1}
+.foot{border-top:1px solid var(--line);padding-top:8px;display:flex;align-items:center;gap:2px}
+.foot .link{flex:1;text-align:left;font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:7px}.dot.bad{background:var(--bad)}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:46px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px}
+.top h1{font-size:14px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{flex:1;min-height:0;display:flex}
+.stage{flex:1;min-width:0;display:flex;flex-direction:column}
+.home{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+.home h2{font-size:27px;font-weight:500;margin:14px 0 0}
+.logo{font:600 24px Consolas,monospace;color:var(--sub);border:2px solid #565c59;border-radius:14px;padding:5px 11px}
+.term{flex:1;overflow:auto;padding:14px 24px;font:14px/1.65 Consolas,"Microsoft YaHei UI",monospace}
+.term pre{font:inherit;white-space:pre-wrap;max-width:900px;margin:0 auto}
+.dock{width:100%;max-width:800px;margin:0 auto;padding:0 20px 18px}
+.changes,.ask,.fail{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:8px}
+.changes span:first-child,.ask span,.fail span{flex:1}.ask{border-color:#8a6239}.fail{border-color:#8b4a45}
+.add{color:var(--ok)}.del{color:var(--bad)}
+.ctx{margin:0 14px;background:var(--card);border-radius:14px 14px 0 0;padding:5px 10px;font-size:13px;display:flex;gap:10px;align-items:center}
+.ctx select,.bar select{background:var(--card);border:0;border-radius:6px;padding:4px;max-width:230px}
+.box{background:var(--input);border-radius:20px;padding:10px 12px 8px}
+.box textarea{width:100%;resize:none;background:none;border:0;outline:0;min-height:44px;max-height:160px;padding:2px 4px}
+.box:focus-within{box-shadow:0 0 0 1px #69706d}
+.bar{display:flex;align-items:center;gap:6px}.bar select{background:var(--input)}.bar .gap{flex:1}
+.perm.all{color:var(--warn)}
+.send{width:34px;height:34px;border-radius:50%;background:#f1f3f2;color:#181a19;font-weight:700;padding:0}
+.send:hover{background:#fff}.send:disabled{opacity:.35;cursor:default}
+.hint{color:var(--sub);font-size:12px;text-align:center;margin-top:6px}
+.panel{width:400px;flex:none;border-left:1px solid var(--line);background:var(--side);overflow:auto;padding:12px}
+.file{border:1px solid var(--line);border-radius:10px;margin:10px 0;overflow:hidden}
+.file summary{padding:8px 10px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+.file pre{margin:0;padding:8px 10px;background:var(--bg);font:12px/1.6 Consolas,monospace;overflow:auto}
+.file footer{padding:5px 8px;text-align:right}
+.note{color:var(--sub);font-size:12px}
+.menu{position:fixed;background:#303433;border:1px solid #474d4a;border-radius:10px;padding:5px;box-shadow:0 8px 28px #0008;z-index:5;min-width:140px}
+.menu button{display:block;width:100%;text-align:left}
+dialog{background:var(--card);color:var(--text);border:1px solid #474d4a;border-radius:14px;max-width:430px;padding:20px}
+dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.primary{background:#f1f3f2;color:#181a19}.primary:hover{background:#fff}
+@media(max-width:980px){.panel{width:320px}.side{width:224px}}
+</style>
+</head>
+<body>
+<div class="demo"><b>设计样稿 · 虚构数据 · 不联网</b><span>查看状态：</span>
+<button data-demo="home">新对话</button><button data-demo="chat">对话中</button><button data-demo="diff">查看变更</button><button data-demo="ask">等待选文件</button><button data-demo="fail">连接失败</button></div>
+<div class="app" id="app">
+<aside class="side" aria-label="对话列表">
+  <div class="brand"><span>JustCode</span><button id="fold" aria-label="收起侧栏" title="收起侧栏 Ctrl+B">◧</button></div>
+  <button class="nav" id="new"><span>✎　新对话</span><kbd>Ctrl N</kbd></button>
+  <input class="search" id="search" type="search" placeholder="搜索对话　Ctrl K" aria-label="搜索对话">
+  <div class="list" id="list"></div>
+  <div class="foot"><button class="link" id="link" title="显示 SSH 与工具通道状态"><span class="dot" id="dot"></span><span id="linkText">开发机已连接</span></button>
+  <button title="设置" aria-label="设置" data-page="设置">⚙</button><button title="服务器维护" aria-label="服务器维护" data-page="服务器维护">🔧</button></div>
+</aside>
+<main>
+  <div class="top"><button id="unfold" aria-label="展开侧栏" title="展开侧栏 Ctrl+B" hidden>◧</button><h1 id="title"></h1>
+  <button id="diffBtn">变更 <span class="add">+18</span> <span class="del">-4</span></button><button id="endBtn">结束会话</button></div>
+  <div class="body"><section class="stage">
+    <div class="home" id="home"><div class="logo">&gt;_</div><h2 id="ask">我们应该做些什么？</h2></div>
+    <div class="term" id="term" tabindex="0" aria-label="Claude Code 官方终端（示意）"><pre id="screen"></pre></div>
+    <div class="dock">
+      <div class="fail" id="fail" role="status" hidden><span>工具通道未连接，消息没有发出，草稿已保留。</span><button id="retry">重试</button><button data-page="连接设置">查看设置</button></div>
+      <div class="ask" id="askCard" role="status" hidden><span>Claude 请求你选择一份文本文件</span><button class="answer">拒绝</button><button class="primary answer">选择文件</button></div>
+      <div class="changes" id="changes"><span>已编辑 2 个文件　<b class="add">+18</b> <b class="del">-4</b></span><button id="review">查看变更</button></div>
+      <div class="ctx" id="ctx"><span>▣ 此电脑</span><label>▱ <select id="project" aria-label="项目"></select></label></div>
+      <div class="box"><textarea id="text" aria-label="消息" placeholder="随心输入"></textarea>
+        <div class="bar"><button title="附加图片，也可 Ctrl+V 粘贴" aria-label="附加图片">＋</button>
+        <select class="perm all" id="perm" aria-label="权限模式"><option>全部允许</option><option>手动确认</option><option>计划模式</option></select><span class="gap"></span>
+        <select id="model" aria-label="模型"><option>跟随 CLI</option><option>Opus</option><option>Sonnet</option><option>Haiku</option></select>
+        <select id="effort" aria-label="推理强度"><option>默认强度</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select>
+        <button class="send" id="send" aria-label="发送" disabled>↑</button></div></div>
+      <div class="hint" id="hint"></div>
+    </div>
+  </section>
+  <aside class="panel" id="panel" aria-label="文件变更" hidden><div class="group"><b>本次会话的变更</b><button id="closePanel" aria-label="关闭变更面板">✕</button></div>
+    <p class="note">仅统计 edit_text 与 create_text。PowerShell 命令造成的改动不在此列。</p>
+    <details class="file" open><summary>src/Inventory/SortRule.cs　<span class="add">+14</span> <span class="del">-4</span></summary><pre><span class="del">- return a.Id.CompareTo(b.Id);</span>
+<span class="add">+ int rank = b.Rarity.CompareTo(a.Rarity);
++ return rank != 0 ? rank : a.Id.CompareTo(b.Id);</span></pre><footer><button class="undo">撤销此文件</button></footer></details>
+    <details class="file"><summary>docs/inventory.md　<span class="add">+4</span> <span class="del">-0</span></summary><pre><span class="add">+ ## 排序规则
++ 先按稀有度，再按编号。</span></pre><footer><button class="undo">撤销此文件</button></footer></details>
+  </aside></div>
+</main></div>
+<div class="menu" id="menu" role="menu" hidden></div>
+<dialog id="dialog"><h3 id="dTitle"></h3><div id="dText"></div><input class="search" id="dInput" aria-label="对话名称" maxlength="36"><form method="dialog"><button type="button" id="dNo">取消</button><button type="button" class="primary" id="dYes">确定</button></form></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const projects=['DemoGame','ToolBox','不指定项目'];
+let items=[
+ {id:1,name:'背包按稀有度排序',project:0,time:'运行中',live:true},
+ {id:2,name:'登录页偶发白屏排查',project:0,time:'2 小时'},
+ {id:3,name:'整理打包脚本',project:0,time:'昨天'},
+ {id:4,name:'给日志工具加筛选',project:1,time:'3 天',pin:true},
+ {id:5,name:'解释一段正则',project:2,time:'5 天'}];
+let current=1,next=6,draftProject=0;
+const drafts={};
+const find=id=>items.find(x=>x.id===id);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+let finish=()=>{};
+function dialog(title,text,yes,value){
+  $('dTitle').textContent=title;$('dText').textContent=text;$('dYes').textContent=yes;
+  $('dInput').hidden=value==null;$('dInput').value=value??'';$('dNo').hidden=yes==='知道了';
+  $('dialog').showModal();
+  return new Promise(done=>{finish=yes=>{$('dialog').close();done(yes);};});
+}
+$('dInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();finish(true);}});
+$('dYes').onclick=()=>finish(true);$('dNo').onclick=()=>finish(false);
+$('dialog').addEventListener('cancel',e=>{e.preventDefault();finish(false);});
+function drawList(){
+  const q=$('search').value.trim().toLowerCase();$('list').replaceChildren();
+  const group=(label,rows,project)=>{
+    if(!rows.length)return;
+    const head=el('div','group');head.append(el('span','',label));
+    if(project!=null){const add=el('button','','＋');add.title=add.ariaLabel='在 '+label+' 中新建对话';add.onclick=()=>home(project);head.append(add);}
+    $('list').append(head);
+    for(const x of rows){
+      const row=el('div','item'+(x.id===current?' on':'')),open=el('button','open',x.name);
+      open.title=x.name;if(x.id===current)open.setAttribute('aria-current','page');open.onclick=()=>choose(x.id);
+      const wait=x.live&&!$('askCard').hidden;
+      const more=el('button','more','⋯');more.ariaLabel=x.name+' 的更多操作';more.onclick=e=>menu(e,x);
+      row.append(open,el('span','tag'+(wait?' wait':x.live?' run':''),wait?'待处理':x.live?'● 运行中':x.time),more);$('list').append(row);
+    }};
+  const shown=items.filter(x=>x.name.toLowerCase().includes(q)),active=shown.filter(x=>!x.archived);
+  group('置顶',active.filter(x=>x.pin));
+  projects.forEach((p,i)=>group(p,active.filter(x=>!x.pin&&x.project===i),i));
+  group('已归档',shown.filter(x=>x.archived));
+  if(!shown.length)$('list').append(el('p','note','没有匹配的对话'));
+}
+function menu(e,x){
+  const m=$('menu');m.replaceChildren();
+  const add=(label,run)=>{const b=el('button','',label);b.role='menuitem';b.onclick=()=>{m.hidden=true;run();};m.append(b);};
+  add('重命名',async()=>{if(await dialog('重命名对话','仅修改本机显示的名称。','保存',x.name)){x.name=$('dInput').value.trim()||x.name;draw();}});
+  add(x.pin?'取消置顶':'置顶',()=>{x.pin=!x.pin;draw();});
+  if(!x.live)add(x.archived?'移出归档':'归档',()=>{x.archived=!x.archived;draw();});
+  m.hidden=false;const r=e.currentTarget.getBoundingClientRect();
+  m.style.left=Math.min(r.left,innerWidth-160)+'px';m.style.top=Math.min(r.bottom,innerHeight-120)+'px';m.firstChild.focus();e.stopPropagation();
+}
+function draw(){
+  const x=find(current),live=!!x?.live;
+  $('title').textContent=x?.name??'';$('home').hidden=!!x;$('term').hidden=!x;$('ctx').hidden=!!x;
+  $('diffBtn').hidden=$('changes').hidden=!(x&&x.id===1&&live);$('endBtn').hidden=!live;
+  $('ask').textContent=draftProject===2?'我们应该做些什么？':'我们应该在 '+projects[draftProject]+' 中做些什么？';
+  $('project').value=draftProject;$('model').disabled=$('effort').disabled=$('perm').disabled=live;
+  $('text').placeholder=!x?'随心输入':live?'继续提问或补充要求':'输入消息，发送时恢复这个对话';
+  $('hint').textContent=!x?'发送后才会创建对话并连接':live?'Enter 发送 · Shift+Enter 换行 · 点击终端可直接操作官方界面':'这个对话未在运行';
+  $('screen').textContent=!x?'':live?(x.id===1?SAMPLE:'以下为官方 Claude Code 终端（示意）\n\n> '+(x.first??'继续')+'\n\n● 正在处理…'):'对话未运行。发送消息后，官方终端会恢复并显示历史内容。\n\n本机不保存对话正文，因此恢复前这里不显示历史。';
+  $('text').value=drafts[current]??'';sync();drawList();
+}
+const SAMPLE='以下为官方 Claude Code 终端（示意）\n\n> 背包改成先按稀有度排序，再按编号\n\n● 我先看一下现有的排序逻辑。\n\n● justcode - grep (SortRule)\n  ⎿ 找到 2 个文件\n\n● justcode - edit_text (src/Inventory/SortRule.cs)\n  ⎿ Applied\n\n● 已改为先比较稀有度，相同时再比较编号，\n  并在 docs/inventory.md 补充了规则说明。';
+function sync(){drafts[current]=$('text').value;$('send').disabled=!$('text').value.trim();}
+function clear(){$('fail').hidden=$('askCard').hidden=true;$('panel').hidden=true;$('dot').className='dot';$('linkText').textContent='开发机已连接';}
+function home(project=draftProject){draftProject=project;current=0;$('panel').hidden=true;$('fail').hidden=true;draw();$('text').focus();}
+function choose(id){current=id;$('panel').hidden=true;$('fail').hidden=true;draw();$('text').focus();}
+async function submit(){
+  const text=$('text').value.trim();if(!text)return;
+  let x=find(current);
+  if(!x?.live){
+    const busy=items.find(i=>i.live);
+    if(busy&&!await dialog('切换正在运行的对话？','「'+busy.name+'」会先结束，未完成的任务会中断。历史保留在开发机，之后可以恢复。','结束并继续'))return;
+    if(busy){busy.live=false;busy.time='刚刚';}
+    $('askCard').hidden=true;
+    if(!x){drafts[0]='';x={id:next++,name:text.split('\n')[0].slice(0,24),project:draftProject,first:text};items.unshift(x);current=x.id;}
+    x.live=true;x.archived=false;x.first=text;
+  }
+  drafts[current]='';draw();$('text').focus();
+}
+projects.forEach((p,i)=>$('project').append(new Option(p,i)));$('project').append(new Option('选择其他文件夹…','new'));
+$('project').onchange=e=>{if(e.target.value==='new'){dialog('选择文件夹','正式版会打开系统文件夹选择框。','知道了');e.target.value=draftProject;return;}draftProject=+e.target.value;draw();};
+$('perm').onchange=e=>e.target.classList.toggle('all',e.target.selectedIndex===0);
+$('text').oninput=sync;$('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit();}};
+$('send').onclick=submit;$('new').onclick=()=>home();$('search').oninput=drawList;
+const fold=()=>{$('unfold').hidden=!$('app').classList.toggle('fold');};$('fold').onclick=$('unfold').onclick=fold;
+$('review').onclick=$('diffBtn').onclick=()=>{$('panel').hidden=!$('panel').hidden;};$('closePanel').onclick=()=>{$('panel').hidden=true;};
+$('endBtn').onclick=async()=>{const x=find(current);if(await dialog('结束会话？','未完成的任务会中断，历史仍可恢复。','结束')){x.live=false;x.time='刚刚';clear();draw();}};
+$('retry').onclick=()=>{clear();draw();};
+$('link').onclick=()=>dialog('连接状态',$('dot').className==='dot'?'SSH 正常 · 工具通道正常':'SSH 正常 · 工具通道未连接','知道了');
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>dialog(b.dataset.page,'沿用现有页面，本次样稿不展开。','知道了'));
+document.querySelectorAll('.answer').forEach(b=>b.onclick=()=>{$('askCard').hidden=true;drawList();});
+document.querySelectorAll('.undo').forEach(b=>b.onclick=async()=>{if(await dialog('撤销此文件的修改？','若文件之后又被改动，正式版会停止撤销并提示，不会覆盖。','撤销')){b.textContent='已撤销';b.disabled=true;}});
+document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{
+  const s=b.dataset.demo;clear();
+  if(s==='home'||s==='fail'){home(0);if(s==='fail'){$('text').value='检查一下存档读取为什么变慢';sync();$('fail').hidden=false;$('dot').className='dot bad';$('linkText').textContent='工具通道未连接';}return;}
+  items.forEach(x=>x.live=x.id===1);current=1;$('askCard').hidden=s!=='ask';draw();$('panel').hidden=s!=='diff';
+});
+document.addEventListener('click',()=>{$('menu').hidden=true;});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')$('menu').hidden=true;
+  if(!e.ctrlKey||$('dialog').open)return;
+  const k=e.key.toLowerCase();
+  if(k==='n'){e.preventDefault();home();}
+  if(k==='k'){e.preventDefault();if($('app').classList.contains('fold'))fold();$('search').focus();}
+  if(k==='b'){e.preventDefault();fold();}
+});
+home(0);
+</script>
+</body>
+</html>

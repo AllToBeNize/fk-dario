@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 
 namespace JustCode;
 
@@ -26,38 +29,69 @@ internal record SessionChoice(int Model, int Effort, int Mode)
     }
 }
 
-internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice)
-{
-    public string Summary => $"{SessionChoice.Models[Choice.Model]}  ·  {Id.ToString("N")[..8]}";
-}
+// Folder only groups sessions and sets the default command directory. It never changes the access scope.
+// Started is null for entries saved by older versions, where it is unknown.
+internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice, string? Folder = null,
+    bool? Started = null, DateTimeOffset? Used = null, QuotaShare? Share = null);
 
 internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current)
 {
-    internal static SessionBook Empty()
-    {
-        var item = new SessionShortcut(Guid.NewGuid(), "会话 1", new(0,0,2));
-        return new(item.Choice, true, [item], item.Id);
-    }
+    internal const int Limit = 500;
+    internal static SessionBook Empty() => new(new(0, 0, 2), true, [], Guid.Empty);
 
     internal void Validate()
     {
-        if (!Defaults.Valid || Items.Count is < 1 or > 64 || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
-            !Items.Any(x => x.Id == Current) || Items.Any(x => x.Id == Guid.Empty || !x.Choice.Valid ||
-                x.Label.Length is < 1 or > 36 || x.Label.Any(char.IsControl))) throw new InvalidDataException();
+        if (!Defaults.Valid || Items.Count > Limit || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
+            (Current != Guid.Empty && !Items.Any(x => x.Id == Current)) || Items.Any(x => x.Id == Guid.Empty || !x.Choice.Valid ||
+                x.Label.Length is < 1 or > 36 || x.Label.Any(char.IsControl) ||
+                x.Share is { Valid: false } || (x.Folder != null && (x.Folder.Length is 0 or > 260 || x.Folder.Any(char.IsControl))))) throw new InvalidDataException();
     }
+}
+
+public sealed record SessionRow(Guid Id, string Label, string Group, string Tag, bool Live)
+{
+    // Shown as a turning ring instead of text.
+    public bool Busy => Tag is "● 处理中" or "正在打开…";
+    public string Detail => Tag.Length == 0 ? Label : $"{Label} · {Tag}";
+}
+
+public sealed class FolderName : IValueConverter
+{
+    internal static string Of(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return "对话";
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        return name.Length == 0 ? folder : name;
+    }
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => Of(value as string);
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
 public partial class SessionPanel : UserControl
 {
+    // Main window only. The remote desktop sidebar has no subscriber and creates entries immediately.
+    public event EventHandler? Picked;
     internal Action<bool>? OpenSession;
     private SessionBook book = SessionBook.Empty();
-    private bool loading = true;
-    private string? store;
+    private bool loading = true, drafting = true;
+    private string? store, draftFolder;
     private byte[]? scope;
     private Action<string>? insert;
     private string? linkCode, deviceId;
     private string template = "";
-    private SessionShortcut Selected => book.Items.Single(x => x.Id == book.Current);
+    private Dictionary<Guid, string> live = [];
+    public event Action<Guid>? Stopped;
+    private Guid renaming;
+    private readonly HoverCard limitsCard;
+
+    private SessionShortcut? Selected => drafting ? null : book.Items.Find(x => x.Id == book.Current);
+    internal Guid CurrentId => Selected?.Id ?? Guid.Empty;
+    internal string? CurrentLabel => Selected?.Label;
+    internal bool CanResume => Selected is { Started: not false };
+    internal string? Folder => Selected is { } item ? item.Folder : draftFolder;
+    internal SessionChoice Choice => Selected?.Choice ?? book.Defaults;
+    internal IReadOnlyList<string> Folders => book.Items.Select(x => x.Folder).Append(draftFolder).OfType<string>()
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public SessionPanel()
     {
@@ -65,16 +99,19 @@ public partial class SessionPanel : UserControl
         Model.ItemsSource = SessionChoice.Models;
         Effort.ItemsSource = SessionChoice.Levels;
         Mode.ItemsSource = SessionChoice.Modes;
+        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Bottom) { Text = "打开对话后显示。需要在设置中启用用量显示。" };
         Refresh();
     }
 
     internal void Bind(string? identity, Action<string>? action, string? directory = null)
     {
         insert = action;
-        linkCode = deviceId = null;
+        linkCode = deviceId = draftFolder = null;
         book = SessionBook.Empty();
         store = null;
         scope = null;
+        EndRename();
+        bool unreadable = false;
         if (identity != null)
         {
             scope = SHA256.HashData(Encoding.UTF8.GetBytes("JustCode/CLI/v1/" + identity));
@@ -93,12 +130,13 @@ public partial class SessionPanel : UserControl
             catch
             {
                 store = null;
-                Refresh();
-                Note.Text = "无法读取本机快捷方式。仅本次可用，不覆盖原记录。";
-                return;
+                unreadable = true;
             }
         }
+        drafting = Picked != null;
+        if (!drafting && book.Items.Count == 0) AddItem("会话 1", null);
         Refresh();
+        if (unreadable) Note.Text = "无法读取本机对话列表。仅本次可用，不覆盖原记录。";
     }
 
     internal void SetLink(string? code, string? device)
@@ -107,6 +145,90 @@ public partial class SessionPanel : UserControl
         deviceId = device;
         Refresh();
     }
+
+    internal void ShowLimits(UsageInfo info)
+    {
+        static void Show(TextBlock text, ProgressBar bar, TextBlock reset, double? used, string? left)
+        {
+            reset.Text = left == null ? "" : left.Replace(" 天", "d").Replace(" 小时", "h").Replace(" 分钟", "m") + " 后重置";
+            reset.Visibility = left == null ? Visibility.Collapsed : Visibility.Visible;
+            text.Text = used == null ? "—" : $"{used:F0}%";
+            bar.Value = Math.Min(100, used ?? 0);
+            bar.Foreground = used >= 80 ? TerminalPane.Warning : TerminalPane.Accent;
+        }
+        Show(FiveText, FiveBar, FiveReset, info.Five, info.FiveLeft);
+        Show(WeekText, WeekBar, WeekReset, info.Week, info.WeekLeft);
+        static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
+            $"{name}：已用 {used:0.#}%" + (left == null ? "" : $"，约 {left}后重置");
+        limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
+            $"\n更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准";
+    }
+
+    // Reopens a conversation that has history. Selecting with the keyboard alone does not connect.
+    public event EventHandler? Opened;
+
+    // After an update restart: return to the conversation that was open.
+    internal void ReopenLast()
+    {
+        if (book.Items.Find(x => x.Id == book.Current) is not { Started: not false } item) return;
+        Pick(item.Id);
+        Opened?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal QuotaShare? ShareOf(Guid id) => book.Items.Find(x => x.Id == id)?.Share;
+
+    internal void SetShare(Guid id, QuotaShare share)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0) return;
+        var old = book.Items[index].Share;
+        book.Items[index] = book.Items[index] with { Share = share };
+        // Reports arrive every few seconds; write the file only when a number moved. The list itself does not change.
+        if (old != null && old with { At = share.At } == share) return;
+        try { Save(); }
+        catch { Tell("无法保存本机对话列表，本次仍可使用。"); }
+    }
+
+    internal void SetStarted(Guid id, bool started)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0) return;
+        book.Items[index] = book.Items[index] with { Started = started };
+        Refresh(true);
+    }
+
+    internal void SetChoice(Guid id, SessionChoice choice)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0 || !choice.Valid) return;
+        book.Items[index] = book.Items[index] with { Choice = choice };
+        Refresh(true);
+    }
+
+    internal string? LabelOf(Guid id) => book.Items.Find(x => x.Id == id)?.Label;
+    internal HoverCard LimitsCard => limitsCard;
+
+    // Running conversations and what they are doing. An empty text is a quiet one, shown like any other.
+    internal void SetLive(Dictionary<Guid, string> states)
+    {
+        if (states.Count == live.Count && states.All(x => live.TryGetValue(x.Key, out var old) && old == x.Value)) return;
+        live = states;
+        ShowRows();
+    }
+
+    private static bool Unnamed(string label) => System.Text.RegularExpressions.Regex.IsMatch(label, @"^(会话 \d+|新对话|图片对话)$");
+
+    // Older entries only have a number. The official title of the conversation replaces it, never a chosen name.
+    internal void SuggestTitle(Guid id, string title)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0 || renaming == id || !Unnamed(book.Items[index].Label)) return;
+        book.Items[index] = book.Items[index] with { Label = TitleFrom(title) };
+        Refresh(true);
+        Named?.Invoke(id, book.Items[index].Label);
+    }
+
+    internal event Action<Guid, string>? Named;
 
     private void Save()
     {
@@ -119,80 +241,322 @@ public partial class SessionPanel : UserControl
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
+    private static string When(DateTimeOffset? used)
+    {
+        if (used is not { } time) return "";
+        var age = DateTimeOffset.Now - time;
+        return age.TotalMinutes < 1 ? "刚刚" : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} 分钟" :
+            age.TotalDays < 1 ? $"{(int)age.TotalHours} 小时" : age.TotalDays < 7 ? $"{(int)age.TotalDays} 天" :
+            time.LocalDateTime.ToString("M月d日");
+    }
+
+    private void ShowRows()
+    {
+        bool before = loading;
+        loading = true;
+        string query = Search.Text.Trim();
+        var rows = book.Items.Where(x => query.Length == 0 || x.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                FolderName.Of(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .Select(x => new SessionRow(x.Id, x.Label, x.Folder ?? "", live.GetValueOrDefault(x.Id) is { Length: > 0 } state ? state : When(x.Used), live.GetValueOrDefault(x.Id) is { Length: > 0 }))
+            .OrderBy(x => x.Group.Length == 0).ToList();
+        var view = new ListCollectionView(rows);
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SessionRow.Group), null, StringComparison.OrdinalIgnoreCase));
+        Sessions.ItemsSource = view;
+        Sessions.SelectedItem = rows.Find(x => x.Id == CurrentId);
+        if (Sessions.SelectedItem != null) Sessions.ScrollIntoView(Sessions.SelectedItem);
+        SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        loading = before;
+    }
+
     private void Refresh(bool save = false)
     {
         loading = true;
-        Sessions.ItemsSource = book.Items;
-        Sessions.Items.Refresh();
-        Sessions.SelectedItem = Selected;
-        Sessions.ScrollIntoView(Selected);
-        TitleEdit.Text = Selected.Label;
-        Model.SelectedIndex = Selected.Choice.Model;
-        Effort.SelectedIndex = Selected.Choice.Effort;
-        Mode.SelectedIndex = Selected.Choice.Mode;
+        ShowRows();
+        if (renaming == Guid.Empty) TitleEdit.Text = CurrentLabel ?? "";
+        Model.SelectedIndex = Choice.Model;
+        Effort.SelectedIndex = Choice.Effort;
+        Mode.SelectedIndex = Choice.Mode;
         Native.IsChecked = book.Native;
-        AddSession.IsEnabled = book.Items.Count < 64;
-        DefaultLabel.Text = "新会话默认  ·  " + SessionChoice.Models[book.Defaults.Model] + "  /  " +
+        AddSession.IsEnabled = book.Items.Count < SessionBook.Limit;
+        Limits.Visibility = AddHint.Visibility = Picked == null ? Visibility.Collapsed : Visibility.Visible;
+        Commands.Visibility = insert == null ? Visibility.Collapsed : Visibility.Visible;
+        DefaultLabel.Text = "新对话默认  ·  " + SessionChoice.Models[book.Defaults.Model] + "  /  " +
             SessionChoice.Levels[book.Defaults.Effort] + "  /  " + SessionChoice.Modes[book.Defaults.Mode];
         Insert.Content = insert == null ? "选中命令文本" : "填入远程输入框，不回车";
         loading = false;
         Preview.Text = template = "";
         Insert.IsEnabled = false;
         Insert.Visibility = Preview.Visibility = Visibility.Collapsed;
-        Note.Text = (store == null ? "临时偏好，选择已验证的项目后可保存。" : "偏好保存在本机。") +
-                    "实际模型、强度和权限以官方界面为准。";
+        Tell(store == null ? "临时列表，核对服务器后可保存。" : insert == null ? "" : "偏好保存在本机。实际模型、强度和权限以官方界面为准。");
         if (save)
             try { Save(); }
-            catch { Note.Text = "无法保存本机偏好，本次仍可使用。"; }
+            catch { Tell("无法保存本机对话列表，本次仍可使用。"); }
     }
 
-    private void Add(object sender, RoutedEventArgs e) => AddShortcut(true);
-
-    internal void StartNew() => AddShortcut(true);
-
-    private void AddShortcut(bool start)
+    private void Tell(string text)
     {
-        if (book.Items.Count >= 64) return;
-        var item = new SessionShortcut(Guid.NewGuid(), $"会话 {book.Items.Count + 1}", book.Defaults);
+        Note.Text = text;
+        Note.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void AddItem(string label, string? folder)
+    {
+        var item = new SessionShortcut(Guid.NewGuid(), label, book.Defaults, folder, false, DateTimeOffset.Now);
         book.Items.Insert(0, item);
         book = book with { Current = item.Id };
-        Refresh(true);
-        if (start) OpenSession?.Invoke(false);
+        drafting = false;
     }
 
-    private void OpenSelectedClick(object sender, RoutedEventArgs e) => OpenSession?.Invoke(true);
+    // A session is recorded only once there is something to start.
+    internal void Create(string label, string? folder)
+    {
+        if (book.Items.Count >= SessionBook.Limit) throw new SetupException("对话列表已满，请先移除不需要的记录。");
+        AddItem(label, folder);
+        Refresh(true);
+    }
+
+    internal void Discard(Guid id)
+    {
+        if (book.Items.RemoveAll(x => x.Id == id) == 0) return;
+        if (Picked != null) ChatCache.Delete(id);
+        if (book.Current == id)
+        {
+            book = book with { Current = book.Items.FirstOrDefault()?.Id ?? Guid.Empty };
+            drafting = true;
+        }
+        Refresh(true);
+    }
+
+    internal void MarkUsed(Guid id, string? text = null)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0) return;
+        var item = book.Items[index] with { Started = true, Used = DateTimeOffset.Now };
+        // The first message names a conversation that was opened without one.
+        bool named = book.Items[index].Started == false && Unnamed(item.Label) && !string.IsNullOrWhiteSpace(text) && text[0] != '/';
+        if (named) item = item with { Label = TitleFrom(text!) };
+        book.Items.RemoveAt(index);
+        book.Items.Insert(0, item);
+        Refresh(true);
+        if (named) Named?.Invoke(id, item.Label);
+    }
+
+    internal static string TitleFrom(string message)
+    {
+        // The user's own words name the conversation; a quote only when there is nothing else.
+        var lines = message.Split('\n').Select(x => x.Trim()).Where(x => x.Trim('>', ' ').Length > 0).ToArray();
+        string line = lines.FirstOrDefault(x => x[0] != '>') ?? lines.FirstOrDefault()?.TrimStart('>', ' ') ?? "";
+        line = new string(line.Where(c => !char.IsControl(c)).ToArray());
+        if (line.Length > 30) line = line[..(char.IsHighSurrogate(line[28]) ? 28 : 29)] + "…";
+        return line.Length == 0 ? "图片对话" : line;
+    }
+
+    internal void Draft(string? folder)
+    {
+        drafting = true;
+        draftFolder = folder;
+        Refresh();
+        Picked?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void SetFolder(string? folder)
+    {
+        if (!drafting) return;
+        draftFolder = folder;
+    }
+
+    internal void Pick(Guid id)
+    {
+        if (!book.Items.Any(x => x.Id == id)) return;
+        book = book with { Current = id };
+        drafting = false;
+        Refresh(true);
+        Picked?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void FocusSearch()
+    {
+        Search.Focus();
+        Search.SelectAll();
+    }
+
+    private void Add(object sender, RoutedEventArgs e)
+    {
+        if (Picked != null) StartNew();
+        else if (book.Items.Count < SessionBook.Limit) { AddItem($"会话 {book.Items.Count + 1}", null); Refresh(true); }
+    }
+
+    internal void StartNew() => Draft(Folder);
+
+    private void AddInGroup(object sender, RoutedEventArgs e)
+    {
+        string? folder = ((Button)sender).Tag is string { Length: > 0 } value ? value : null;
+        if (Picked != null) Draft(folder);
+        else if (book.Items.Count < SessionBook.Limit) { AddItem($"会话 {book.Items.Count + 1}", folder); Refresh(true); }
+    }
+
+    private void Filter(object sender, TextChangedEventArgs e) { if (!loading) ShowRows(); }
+
+    private void ShowMenu(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { DataContext: SessionRow row } button) ShowMenu(row, button);
+    }
+
+    // A right click opens the menu without switching to that conversation.
+    private void RowRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row }) return;
+        e.Handled = true;
+        ShowMenu(row, null);
+    }
+
+    private void ShowMenu(SessionRow row, Button? button)
+    {
+        if (book.Items.Find(x => x.Id == row.Id) is not { } item) return;
+        var menu = new ContextMenu { PlacementTarget = button ?? (UIElement)Sessions, Placement = button == null ?
+            System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Option(string text, Action run, bool enabled = true)
+        {
+            var option = new MenuItem { Header = text, IsEnabled = enabled };
+            option.Click += (_, _) => run();
+            menu.Items.Add(option);
+        }
+        if (Picked != null)
+        {
+            Option("打开", () => { Pick(item.Id); Opened?.Invoke(this, EventArgs.Empty); });
+            Option(item.Folder == null ? "新对话" : "在这个项目中新建对话", () => Draft(item.Folder));
+            menu.Items.Add(new Separator());
+        }
+        Option("重命名", () => BeginRename(item));
+        Option("复制名称", () => { try { Clipboard.SetText(item.Label); } catch { Tell("剪贴板正被占用，请重试。"); } });
+        Option("移到项目…", () => { if (ChooseFolder(Window.GetWindow(this)) is { } folder) Move(item.Id, folder); });
+        if (item.Folder is { } place)
+        {
+            Option("移出项目", () => Move(item.Id, null));
+            Option("在资源管理器中打开项目", () =>
+            {
+                if (!Directory.Exists(place)) { Tell("找不到这个项目文件夹。"); return; }
+                var start = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+                start.ArgumentList.Add(place);
+                System.Diagnostics.Process.Start(start)?.Dispose();
+            });
+        }
+        menu.Items.Add(new Separator());
+        bool running = live.ContainsKey(item.Id);
+        if (running) Option("停止运行", () => Stopped?.Invoke(item.Id));
+        Option(running ? "从列表移除（先停止运行）" : "从列表移除", () => Remove(item), !running);
+        menu.IsOpen = true;
+    }
+
+    internal static string? ChooseFolder(Window? owner)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择项目文件夹", AddToRecent = false };
+        if (dialog.ShowDialog(owner) != true) return null;
+        try { return LocalExcerpt.DirectoryPath(LocalExcerpt.WorkstationScope, dialog.FolderName); }
+        catch (SetupException ex)
+        {
+            Floating.Tell(owner, ex.Message, "无法使用这个文件夹");
+            return null;
+        }
+    }
+
+    private void Move(Guid id, string? folder)
+    {
+        int index = book.Items.FindIndex(x => x.Id == id);
+        if (index < 0) return;
+        book.Items[index] = book.Items[index] with { Folder = folder };
+        Refresh(true);
+    }
+
+    private void BeginRename(SessionShortcut item)
+    {
+        renaming = item.Id;
+        TitleEdit.Text = item.Label;
+        RenameBox.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(() => { TitleEdit.Focus(); TitleEdit.SelectAll(); });
+    }
+
+    private void EndRename()
+    {
+        renaming = Guid.Empty;
+        RenameBox.Visibility = Visibility.Collapsed;
+    }
+
+    private void CancelRename(object sender, RoutedEventArgs e) => EndRename();
+
+    private void RenameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; EndRename(); }
+        else if (e.Key == Key.Enter) { e.Handled = true; Rename(sender, e); }
+    }
 
     private void Rename(object sender, RoutedEventArgs e)
     {
         var label = TitleEdit.Text.Trim();
-        if (label.Length == 0 || label.Any(char.IsControl)) { Note.Text = "请输入本机显示名称。"; return; }
-        book.Items[book.Items.IndexOf(Selected)] = Selected with { Label = label };
+        if (label.Length == 0 || label.Any(char.IsControl)) { Tell("请输入对话名称。"); return; }
+        var id = renaming == Guid.Empty ? CurrentId : renaming;
+        int index = book.Items.FindIndex(x => x.Id == id);
+        EndRename();
+        if (index < 0) return;
+        book.Items[index] = book.Items[index] with { Label = label };
         Refresh(true);
+        if (id == CurrentId) Picked?.Invoke(this, EventArgs.Empty);
     }
 
-    private void Remove(object sender, RoutedEventArgs e)
+    private void Remove(SessionShortcut item)
     {
-        if (MessageBox.Show(Window.GetWindow(this),"仅移除本机快捷方式，保留服务器会话。继续吗？",
-            "移除快捷方式", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        book.Items.Remove(Selected);
-        if (book.Items.Count == 0) AddShortcut(false);
-        else { book = book with { Current = book.Items[0].Id }; Refresh(true); }
+        if (!Floating.Ask(Window.GetWindow(this),$"从列表移除「{item.Label}」？\n服务器上的历史会保留，但这里不再显示，本机保存的记录会删除。",
+            "移除对话", "移除")) return;
+        bool current = item.Id == CurrentId;
+        EndRename();
+        Discard(item.Id);
+        if (!current) return;
+        if (Picked != null) Picked.Invoke(this, EventArgs.Empty);
+        else
+        {
+            drafting = false;
+            if (book.Items.Count == 0) AddItem("会话 1", null);
+            Refresh(true);
+        }
     }
 
     private void SelectSession(object sender, SelectionChangedEventArgs e)
     {
-        if (loading || Sessions.SelectedItem is not SessionShortcut item || item.Id == book.Current) return;
-        book = book with { Current = item.Id };
+        if (loading || Sessions.SelectedItem is not SessionRow row || row.Id == CurrentId) return;
+        bool clicked = Mouse.LeftButton == MouseButtonState.Pressed;
+        Pick(row.Id);
+        // The list is rebuilt by Pick, so open after this selection event has finished.
+        if (clicked) Dispatcher.BeginInvoke(() => { if (CurrentId == row.Id) Opened?.Invoke(this, EventArgs.Empty); });
+    }
+
+    // Clicking the already selected session returns to it from the settings page.
+    private void ReopenSession(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row } || row.Id != CurrentId) return;
+        Picked?.Invoke(this, EventArgs.Empty);
+        Opened?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SessionKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.OriginalSource is not ListBoxItem || CurrentId == Guid.Empty) return;
+        e.Handled = true;
+        Picked?.Invoke(this, EventArgs.Empty);
+        Opened?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void SetChoice(SessionChoice choice)
+    {
+        if (!choice.Valid || choice == Choice) return;
+        if (Selected is { } item) book.Items[book.Items.IndexOf(item)] = item with { Choice = choice };
+        else book = book with { Defaults = choice };
         Refresh(true);
     }
 
     private void ChangeSetting(object sender, SelectionChangedEventArgs e)
     {
-        if (loading) return;
-        var choice = new SessionChoice(Model.SelectedIndex, Effort.SelectedIndex, Mode.SelectedIndex);
-        if (!choice.Valid) return;
-        book.Items[book.Items.IndexOf(Selected)] = Selected with { Choice = choice };
-        Refresh(true);
+        if (!loading) SetChoice(new SessionChoice(Model.SelectedIndex, Effort.SelectedIndex, Mode.SelectedIndex));
     }
 
     private void ChangePath(object sender, RoutedEventArgs e)
@@ -203,32 +567,42 @@ public partial class SessionPanel : UserControl
 
     private void SaveDefaults(object sender, RoutedEventArgs e)
     {
-        book = book with { Defaults = Selected.Choice };
+        book = book with { Defaults = Choice };
         Refresh(true);
     }
 
     internal string LaunchRequest(string project, bool resume, string? link)
     {
-        if (store == null) throw new SetupException("请先核对服务器指纹并选择项目。");
+        if (store == null) throw new SetupException("请先在设置中核对服务器指纹和工作账户。");
+        if (Selected == null) Create("新对话", draftFolder);
         Save();
-        var choice = Selected.Choice;
+        var choice = Choice;
         return JsonSerializer.Serialize(new {
-            project, id = Selected.Id, resume, link,
+            project, id = CurrentId, resume, link,
             mode = choice.Mode == 1 ? "plan" : choice.Mode == 2 ? "allpass" : "default",
             model = choice.Model == 0 ? null : SessionChoice.Models[choice.Model].ToLowerInvariant(),
             effort = choice.Effort == 0 ? null : SessionChoice.Levels[choice.Effort]
         });
     }
 
+    internal SessionShortcut? Find(Guid id) => book.Items.Find(x => x.Id == id);
+
+    // Only returns to a conversation that is still running. The server starts nothing for this request.
+    internal static string JoinRequest(string project, SessionShortcut item) => JsonSerializer.Serialize(new
+    {
+        project, id = item.Id, resume = true, link = (string?)null, mode = "default", model = (string?)null, effort = (string?)null, join = true
+    });
+
     private void PrepareLaunch(object sender, RoutedEventArgs e)
     {
+        if (Selected == null) return;
         if (store != null)
         {
             try { Save(); }
-            catch { Note.Text = "无法保存快捷方式，请检查本机存储后重试。"; return; }
+            catch { Tell("无法保存对话列表，请检查本机存储后重试。"); return; }
         }
         var resume = ((Button)sender).Tag as string == "resume";
-        var line = Selected.Choice.Start(Selected.Id, resume, book.Native);
+        var line = Choice.Start(CurrentId, resume, book.Native);
         if (linkCode != null && deviceId != null)
             ShowTemplate($"JUSTCODE_SESSION={linkCode} {line} --mcp-config /etc/justcode/{deviceId}.json",
                 "仅限本次回连，需预置 MCP 配置。请在服务器空白终端核对后手动启动。");
@@ -245,9 +619,9 @@ public partial class SessionPanel : UserControl
     {
         Insert.Visibility = Preview.Visibility = Visibility.Visible;
         Preview.Text = template = value;
-        Note.Text = hint;
+        Tell(hint);
         Insert.IsEnabled = true;
-        Dispatcher.BeginInvoke(() => { if (Insert.IsVisible) Note.BringIntoView(); });
+        Dispatcher.BeginInvoke(() => { if (Insert.IsVisible) Insert.BringIntoView(); });
     }
 
     private void InsertTemplate(object sender, RoutedEventArgs e)
@@ -256,6 +630,6 @@ public partial class SessionPanel : UserControl
         if (insert == null) { Preview.Focus(); Preview.SelectAll(); return; }
         insert(template);
         Insert.IsEnabled = false;
-        Note.Text = "请在远程画面核对输入。未自动回车，未验证生效。";
+        Tell("请在远程画面核对输入。未自动回车，未验证生效。");
     }
 }

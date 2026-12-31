@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'JustCode'">
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'JustCode'">
+    <EmbeddedResource Include="..\gateway\chat.py" LogicalName="gateway/chat.py" />
+    <EmbeddedResource Include="..\gateway\ask.py" LogicalName="gateway/ask.py" />
+    <EmbeddedResource Include="..\gateway\link.py" LogicalName="gateway/link.py" />
+  </ItemGroup>
+</Project>

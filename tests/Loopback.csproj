@@ -11,6 +11,7 @@
     <Compile Include="../maintenance/Workstation.cs" Link="Workstation.cs"/>
     <Compile Include="../maintenance/TerminalLink.cs" Link="TerminalLink.cs"/>
     <Compile Include="../maintenance/ToolLink.cs" Link="ToolLink.cs"/>
+    <Compile Include="../maintenance/ToolHost.cs" Link="ToolHost.cs"/>
     <Compile Include="../maintenance/ToolProtocol.cs" Link="ToolProtocol.cs"/>
     <Compile Include="../maintenance/LocalExcerpt.cs" Link="LocalExcerpt.cs"/>
     <Compile Include="../maintenance/LocalEdit.cs" Link="LocalEdit.cs"/>

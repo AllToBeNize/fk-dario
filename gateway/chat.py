@@ -1,0 +1,300 @@
+"""View of one official transcript, and the user's own answers to questions Claude asks in it.
+
+Started by terminal.py for the same authorized key. Follows only the requested session of this account,
+writes nothing, and never reads credentials or settings."""
+import collections
+import glob
+import json
+import os
+import re
+import runpy
+import select
+import socket
+import stat
+import struct
+import sys
+import uuid
+
+VERSION = 5
+HISTORY = 1500
+LINE = 24 * 1024 * 1024
+
+
+def check(value):
+    if not value:
+        raise ValueError("chat unavailable")
+
+
+def cut(value, limit):
+    """Shortens long strings inside tool input so one call cannot flood the client."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + "…"
+    if isinstance(value, dict):
+        return {str(k)[:80]: cut(v, limit) for k, v in list(value.items())[:40]}
+    if isinstance(value, list):
+        return [cut(v, limit) for v in value[:40]]
+    return value
+
+
+def plain(content):
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(x["text"] for x in content if isinstance(x, dict) and x.get("type") == "text" and isinstance(x.get("text"), str))
+
+
+def clean(text):
+    """User text as typed. Returns None for entries the official client adds by itself."""
+    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S)
+    name = re.search(r"<command-name>\s*(.*?)\s*</command-name>", text, re.S)
+    if name:
+        args = re.search(r"<command-args>\s*(.*?)\s*</command-args>", text, re.S)
+        return (name[1] + " " + (args[1] if args else "")).strip()
+    if re.match(r"\s*<(local-command|command-|bash-|task-notification)", text):
+        return None
+    return text.strip() or None
+
+
+def events(entry):
+    if not isinstance(entry, dict) or entry.get("isSidechain"):
+        return
+    kind, base = entry.get("type"), {"id": entry.get("uuid"), "at": entry.get("timestamp")}
+    if kind == "system" and entry.get("subtype") == "compact_boundary":
+        yield dict(base, k="note", t="compact")
+    if kind == "attachment":
+        # A message sent while Claude was working is stored as an attachment of the running turn.
+        extra = entry.get("attachment")
+        if isinstance(extra, dict) and extra.get("type") == "queued_command" and extra.get("commandMode", "prompt") == "prompt":
+            text = clean(plain(extra.get("prompt")))
+            if text:
+                yield dict(base, k="user", t=cut(text, 60000))
+    message = entry.get("message")
+    if kind not in ("user", "assistant") or not isinstance(message, dict):
+        return
+    content = message.get("content")
+    if kind == "user":
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "tool_result":
+                    yield dict(base, k="result", tool=part.get("tool_use_id"), error=part.get("is_error") is True,
+                               t=cut(plain(part.get("content")), 6000))
+        if entry.get("isMeta") or entry.get("isCompactSummary"):
+            return
+        text = clean(plain(content))
+        if text and text.startswith("[Request interrupted"):
+            yield dict(base, k="note", t="stopped")
+        elif text:
+            yield dict(base, k="user", t=cut(text, 60000))
+        return
+    for part in content if isinstance(content, list) else []:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") == "text" and isinstance(part.get("text"), str) and part["text"].strip():
+            yield dict(base, k="text", t=cut(part["text"], 200000), error=entry.get("isApiErrorMessage") is True)
+        elif part.get("type") == "tool_use":
+            yield dict(base, k="tool", tool=part.get("id"), name=str(part.get("name"))[:120], input=cut(part.get("input"), 20000))
+
+
+class Reader:
+    """Turns appended transcript lines into events. After a rewind, later entries of the old branch are withdrawn."""
+
+    def __init__(self):
+        self.order = {}
+        self.answered = 0
+
+    def feed(self, raw):
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            return []
+        if not isinstance(entry, dict):
+            return []
+        found = list(events(entry))
+        parent = self.order.get(entry.get("parentUuid"))
+        number = len(self.order) + 1
+        if isinstance(entry.get("uuid"), str):
+            self.order.setdefault(entry["uuid"], number)
+        if entry.get("type") == "user" and any(x["k"] == "user" for x in found) and parent is not None and parent < self.answered:
+            found.insert(0, {"k": "cut", "n": parent})
+            self.answered = parent
+        if any(x["k"] == "text" for x in found):
+            self.answered = number
+        for item in found:
+            item.setdefault("n", number)
+        return found
+
+
+def locate(home, session):
+    for path in glob.glob(os.path.join(glob.escape(home), ".claude", "projects", "*", session + ".jsonl")):
+        info = os.lstat(path)
+        if stat.S_ISREG(info.st_mode) and (not hasattr(os, "getuid") or info.st_uid == os.getuid()):
+            return path
+    return None
+
+
+def lines(source):
+    """Complete lines only. An unfinished one is read again later; an oversized one is skipped."""
+    while True:
+        start = source.tell()
+        raw = source.readline(LINE)
+        if not raw:
+            return
+        if not raw.endswith(b"\n"):
+            if len(raw) < LINE:
+                source.seek(start)
+                return
+            while raw and not raw.endswith(b"\n"):
+                raw = source.readline(LINE)
+            continue
+        yield raw
+
+
+def ask(session, message):
+    """Talks to the waiting question hook of this conversation. None when nothing is being asked."""
+    if not hasattr(socket, "SO_PEERCRED"):
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as link:
+            link.settimeout(2)
+            link.connect("\0justcode-ask-" + session)
+            peer = link.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            check(struct.unpack("3i", peer)[1] == os.getuid())
+            link.sendall(json.dumps(message).encode() + b"\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                part = link.recv(65536)
+                check(part and len(data) < 1024 * 1024)
+                data += part
+            return json.loads(data)
+    except (OSError, ValueError):
+        return None
+
+
+def follow(home, session, write, ended, question=ask):
+    path = locate(home, session)
+    if path is None:
+        write({"k": "live", "v": VERSION})
+        while path is None:
+            if ended(.5):
+                return
+            path = locate(home, session)
+    reader = Reader()
+    with open(path, "rb") as source:
+        recent = collections.deque(maxlen=HISTORY)
+        for raw in lines(source):
+            for item in reader.feed(raw):
+                if item["k"] == "cut":
+                    recent = collections.deque((x for x in recent if x["n"] <= item["n"]), maxlen=HISTORY)
+                else:
+                    recent.append(item)
+        for item in recent:
+            write(item)
+        write({"k": "live", "v": VERSION})
+        asked = None
+        while not ended(.3):
+            for raw in lines(source):
+                for item in reader.feed(raw):
+                    write(item)
+            found = question(session, {"get": True})
+            use = found.get("use") if isinstance(found, dict) else None
+            if use != asked:
+                write({"k": "ask", "use": use, "questions": found["questions"]} if use else {"k": "asked"})
+                asked = use
+
+
+def picture(home, session, wanted):
+    """An image the user attached earlier, as the official transcript kept it after view_image."""
+    path, use = locate(home, session), None
+    if path is None:
+        return None
+    with open(path, "rb") as source:
+        for raw in lines(source):
+            if (use or wanted).encode() not in raw:
+                continue
+            try:
+                content = json.loads(raw)["message"]["content"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            for part in content if isinstance(content, list) else []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "tool_use" and str(part.get("name")).endswith("view_image") and \
+                        isinstance(part.get("input"), dict) and part["input"].get("id") == wanted and isinstance(part.get("id"), str):
+                    use = part["id"]
+                elif use and part.get("type") == "tool_result" and part.get("tool_use_id") == use:
+                    for item in part["content"] if isinstance(part.get("content"), list) else []:
+                        image = item.get("source") if isinstance(item, dict) and item.get("type") == "image" else None
+                        if isinstance(image, dict) and isinstance(image.get("data"), str) and len(image["data"]) <= 4 * 1024 * 1024:
+                            return image["data"]
+                    use = None
+    return None
+
+
+def memory_size():
+    with open("/proc/meminfo", encoding="ascii") as source:
+        values = dict(line.split(":", 1) for line in source)
+    total, free = (int(values[key].split()[0]) for key in ("MemTotal", "MemAvailable"))
+    return [total - free, total]
+
+
+def disk_size():
+    info = os.statvfs("/")
+    return [(info.f_blocks - info.f_bfree) * info.f_frsize // 1024, info.f_blocks * info.f_frsize // 1024]
+
+
+def processor_name():
+    with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as source:
+        return next(line.split(":", 1)[1].strip()[:80] for line in source if line.startswith("model name"))
+
+
+def load(write, ended, project=""):
+    """Server load for the title bar, measured by the status line helper next to this file."""
+    folder = os.path.dirname(os.path.abspath(__file__))
+    status = runpy.run_path(os.path.join(folder, "status.py"))
+    keeper = status["attempt"](lambda: runpy.run_path(os.path.join(folder, "terminal.py"))["running"])
+    while True:
+        # Conversations that kept running on the server, by number only.
+        write({"k": "load", "running": status["attempt"](lambda: sorted(keeper(project))), **{name: status["attempt"](status[key]) for name, key in (("cpu", "processor"), ("memory", "memory"), ("disk", "disk"))},
+               "size": {name: status["attempt"](read) for name, read in (
+                   ("cores", os.cpu_count), ("model", processor_name), ("memory", memory_size), ("disk", disk_size))}})
+        if ended(3):
+            return
+
+
+def main(project):
+    check(os.geteuid() != 0 and os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-chat-v1")
+    raw = sys.stdin.buffer.readline(262144)
+    check(raw.endswith(b"\n"))
+    request = json.loads(raw)
+    check(request.pop("project") == project and set(request) in ({"id"}, {"id", "picture"}, {"id", "answer"}, {"load"}))
+    if "id" in request:
+        check(str(uuid.UUID(request["id"])) == request["id"])
+
+    def write(item):
+        sys.stdout.buffer.write(json.dumps(item, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
+        sys.stdout.buffer.flush()
+
+    def ended(wait):
+        # The client never sends more input, so readable means the connection has closed.
+        return bool(select.select([0], [], [], wait)[0])
+
+    if "load" in request:
+        load(write, ended, project)
+    elif "answer" in request:
+        answer = request["answer"]
+        check(isinstance(answer, dict) and set(answer) in ({"use", "answers"}, {"use", "skip"}))
+        write({"k": "answered", "ok": (ask(request["id"], answer) or {}).get("ok") is True})
+    elif "picture" in request:
+        check(re.fullmatch("img-[0-9a-f]{16}", request["picture"]))
+        write({"k": "picture", "data": picture(os.environ["HOME"], request["id"], request["picture"])})
+    else:
+        follow(os.environ["HOME"], request["id"], write, ended)
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except Exception:
+        # No request data or conversation text in diagnostics.
+        sys.exit(1)

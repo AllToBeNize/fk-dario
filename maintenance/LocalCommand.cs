@@ -4,10 +4,10 @@ using System.Text;
 
 namespace JustCode;
 
-internal sealed record CommandRequest(string Command, int TimeoutSeconds);
+internal sealed record CommandRequest(string Command, int TimeoutSeconds, string? WorkingDirectory = null);
 internal sealed record CommandAnswer(bool Ok, string Message);
 
-// Runs a local PowerShell command with the user's Windows permissions in the bound project directory.
+// Runs a local PowerShell command with the user's Windows permissions and selected working directory.
 internal static class LocalShell
 {
     private const int MaxCommand = 8192;
@@ -19,9 +19,13 @@ internal static class LocalShell
         if (request.TimeoutSeconds is < 1 or > 600 || request.Command.Trim().Length == 0 ||
             Encoding.UTF8.GetByteCount(request.Command) > MaxCommand)
             return new CommandAnswer(false, "Unavailable");
+        string directory;
+        try { directory = LocalExcerpt.DirectoryPath(workspace, request.WorkingDirectory ?? ""); }
+        catch (Exception ex) when (ex is SetupException or IOException or UnauthorizedAccessException or ArgumentException)
+        { return new CommandAnswer(false, "本地工作目录不可用：" + ex.Message); }
         var start = new ProcessStartInfo("powershell.exe")
         {
-            WorkingDirectory = workspace,
+            WorkingDirectory = directory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,

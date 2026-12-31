@@ -147,8 +147,8 @@ internal sealed partial class DesktopWindow : Window
             WindowState = WindowState.Minimized;
             return;
         }
-        if (connected && MessageBox.Show(this, "退出会结束本次 XFCE 会话。请先保存打开的文件。继续吗？",
-            "结束远程桌面", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (connected && !Floating.Ask(this, "退出会结束本次 XFCE 会话。请先保存打开的文件。继续吗？",
+            "结束远程桌面", "结束桌面"))
             return;
         closeRequested = true;
         Stop();

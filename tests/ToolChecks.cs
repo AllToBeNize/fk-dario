@@ -10,15 +10,22 @@ internal static class ToolChecks
         var port = int.Parse(Console.ReadLine()!);
         using var id = ToolIdentity.Open("127.0.0.1",port,"fixture",root,true,Path.Combine(root,"cli"));
         VpsSession.CheckHost(id.Host,port,Console.ReadLine()!,()=>true,root);
+        var scenario = Console.ReadLine();
         Console.WriteLine(id.PublicKey);
         var link = new TerminalLink();
         bool active = false;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var bytes = new List<byte>();
-        await link.Run(id,root,"{}",()=>{
-            active=true;
-            if (!link.Resize(96,32) || !link.Input("中文\r")) throw new Exception();
-        },data=>bytes.AddRange(Convert.FromBase64String(data)),limit.Token);
+        try
+        {
+            await link.Run(id,root,"{}",()=>{
+                active=true;
+                if (!link.Resize(96,32) || !link.Input("中文\r")) throw new Exception();
+                if (scenario == "terminal-cancel") limit.CancelAfter(350);
+            },data=>bytes.AddRange(Convert.FromBase64String(data)),limit.Token);
+            if (scenario == "terminal-cancel") throw new Exception("terminal cancellation was not observed");
+        }
+        catch (OperationCanceledException) when (scenario == "terminal-cancel" && active) { }
         if (!active || System.Text.Encoding.UTF8.GetString(bytes.ToArray()) != "中文\r") throw new Exception();
     }
 
@@ -185,6 +192,7 @@ internal static class ToolChecks
         await ConcurrentChecks(temp);
         SearchChecks(temp);
         await ImageChecks();
+        await WorkstationScopeChecks.Run(temp);
         Console.WriteLine("Device/project, lease replay, range, local boundaries, secrets, tool routing, local edit and command execution passed.");
     }
 

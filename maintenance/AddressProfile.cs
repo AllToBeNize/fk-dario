@@ -90,6 +90,19 @@ public partial class MainWindow
         }
     }
 
+    // Daily startup keeps the administrator signed out until the settings page is opened, then uses the saved
+    // login by itself. One attempt per launch, so a changed password is never retried in a loop.
+    internal void SignInOnSettings()
+    {
+        bool tried = false;
+        ConfigTab.Checked += (_, _) => Dispatcher.BeginInvoke(async () =>
+        {
+            if (tried || busy || session != null || ConfigTab.IsChecked != true) return;
+            tried = true;
+            await ConnectAtStartup();
+        });
+    }
+
     private void SaveProfile(object sender, RoutedEventArgs e)
     {
         if (busy || session != null) return;

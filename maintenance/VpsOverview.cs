@@ -20,8 +20,7 @@ public partial class MainWindow
 
     private static Brush ColorOf(string value)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
-        brush.Freeze();
+        var brush = Theme.Of((Color)ColorConverter.ConvertFromString(value));
         return brush;
     }
 
@@ -104,9 +103,12 @@ public partial class MainWindow
         DailyPage.IsEnabled = !busy;
         DailySettings.IsEnabled = !busy;
         DayEndpoint.IsEnabled = !tools && terminal == null;
-        PrepareTools.IsEnabled = PrepareCli.IsEnabled = ResumeCli.IsEnabled = SessionDesk.IsEnabled = terminal == null;
-        OpenCli.Content = terminal == null ? "打开 Claude 终端" : "返回终端";
-        terminal?.SetReview(!busy && HasPendingRequest);
+        PrepareTools.IsEnabled = PrepareCli.IsEnabled = terminal == null;
+        ResumeCli.IsEnabled = Current == null;
+        // Other conversations stay reachable while one is running.
+        SessionDesk.IsEnabled = !busy && !startingSession;
+        OpenCli.Content = Current == null ? "打开 Claude 终端" : "返回终端";
+        foreach (var live in lives) live.Pane?.SetReview(!busy && HasPendingRequest);
         ConnectPage.IsEnabled = ConfigurePage.IsEnabled = managing;
         Back.Visibility = !daily && HasProbe ? Visibility.Visible : Visibility.Collapsed;
         Back.IsEnabled = managing;
@@ -128,9 +130,8 @@ public partial class MainWindow
     }
 
     private string DailyHint() => HasPendingRequest ? "有文件请求待审批。请先查看。" :
-        terminal != null ? "会话窗口已打开。" :
-        workspace == null ? "请先在设置中选择本机项目并完成连接配置。" :
-        "点击「新建会话」开始。";
+        lives.Count > 1 ? $"{lives.Count} 个会话正在运行。" : terminal != null ? "会话窗口已打开。" :
+        "本机全部目录 · 输入消息即可开始，首次使用请在设置中授权工作机公钥。";
 
     private void ChangeTab(object sender, RoutedEventArgs e)
     {
@@ -154,10 +155,17 @@ public partial class MainWindow
         DailyPage.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
         DailySettings.Visibility = ConfigTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         SessionDesk.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
-        bool terminalVisible = daily && terminal != null;
-        TerminalHost.Visibility = terminalVisible ? Visibility.Visible : Visibility.Collapsed;
+        bool terminalVisible = daily && TerminalSelected;
+        PageTitle.Visibility = daily ? Visibility.Collapsed : Visibility.Visible;
+        // Hidden terminals keep running; only the selected one is drawn. They keep their size, because a page that was never
+        // laid out does not load, and a conversation may be joined in the background.
+        foreach (var live in lives)
+            if (live.Pane is { } pane) pane.Visibility = live == Current ? Visibility.Visible : Visibility.Hidden;
+        foreach (var item in sleeping) item.Pane.Visibility = item.Pane == ShownPane ? Visibility.Visible : Visibility.Collapsed;
+        if (terminalVisible && IsActive && Current is { } opened && unread.Remove(opened.Id)) ShowLive();
+        TerminalHost.Visibility = terminalVisible ? Visibility.Visible : Visibility.Hidden;
         Body.Visibility = terminalVisible ? Visibility.Collapsed : Visibility.Visible;
-        if (terminalVisible) Dispatcher.BeginInvoke(new Action(() => terminal?.FocusComposer()));
+        if (terminalVisible) Dispatcher.BeginInvoke(new Action(() => ShownPane?.FocusComposer()));
         ConnectPage.Visibility = !daily && !connected ? Visibility.Visible : Visibility.Collapsed;
         ConfigurePage.Visibility = !daily && connected ? Visibility.Visible : Visibility.Collapsed;
         NetworkPane.Visibility = network ? Visibility.Visible : Visibility.Collapsed;

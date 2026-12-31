@@ -8,8 +8,8 @@ internal sealed record GlobRequest(string Pattern, string Path);
 internal sealed record GrepRequest(string Pattern, string Path, string Include, bool CaseSensitive, int MaxResults);
 internal sealed record SearchAnswer(bool Ok, string Message);
 
-// Read-only search inside the bound project. Results are filtered like read_text:
-// project source/docs only, no links, hidden paths or credential-like text.
+// Local directory search for workstation scope, or bounded search for legacy project scopes.
+// Results use the same text allowlist; hidden, link and build directories are skipped.
 internal static class LocalSearch
 {
     private const int MaxOutput = 16000;
@@ -30,12 +30,13 @@ internal static class LocalSearch
     internal static string Glob(string workspace, GlobRequest request, CancellationToken ct)
     {
         if (!ValidPattern(request.Pattern)) throw new SetupException("无效的 glob 模式。");
-        string root = LocalExcerpt.Root(workspace);
-        string start = LocalExcerpt.DirectoryPath(root, request.Path);
+        bool all = workspace == LocalExcerpt.WorkstationScope;
+        string start = LocalExcerpt.DirectoryPath(workspace, request.Path);
+        string root = all ? start : LocalExcerpt.Root(workspace);
         var matcher = Pattern(request.Pattern);
         var found = new List<string>();
         foreach (string relative in Files(root, start, ct))
-            if (matcher.IsMatch(relative)) found.Add(relative);
+            if (matcher.IsMatch(relative)) found.Add(all ? Path.Combine(root, relative.Replace('/', '\\')).Replace('\\', '/') : relative);
         found.Sort(StringComparer.OrdinalIgnoreCase);
         if (found.Count == 0) return "No files found";
         var output = new StringBuilder();
@@ -64,8 +65,9 @@ internal static class LocalSearch
         catch (ArgumentException) { throw new SetupException("无效的正则表达式。"); }
         if (request.Include.Length > 0 && !ValidPattern(request.Include))
             throw new SetupException("无效的 include 模式。");
-        string root = LocalExcerpt.Root(workspace);
-        string start = LocalExcerpt.DirectoryPath(root, request.Path);
+        bool all = workspace == LocalExcerpt.WorkstationScope;
+        string start = LocalExcerpt.DirectoryPath(workspace, request.Path);
+        string root = all ? start : LocalExcerpt.Root(workspace);
         Regex? include = request.Include.Length == 0 ? null : Pattern(request.Include);
         bool basename = request.Include.Length > 0 && !request.Include.Contains('/');
         var output = new StringBuilder();
@@ -82,7 +84,7 @@ internal static class LocalSearch
             string text;
             try
             {
-                byte[] raw = LocalExcerpt.ReadChecked(workspace, relative, MaxSource);
+                byte[] raw = LocalExcerpt.ReadChecked(workspace, all ? Path.Combine(root, relative.Replace('/', '\\')) : relative, MaxSource);
                 text = new UTF8Encoding(false, true).GetString(raw).TrimStart('\uFEFF');
             }
             catch (SetupException) { continue; }
@@ -100,7 +102,8 @@ internal static class LocalSearch
                 if (!matched) continue;
                 string content = lines[line].Length is > 0 and <= 4000 && LocalExcerpt.Safe(lines[line])
                     ? lines[line] : "[matched line hidden: sensitive or unsupported content]";
-                string item = $"{relative}:{line + 1}: {content}";
+                string resultPath = all ? Path.Combine(root, relative.Replace('/', '\\')).Replace('\\', '/') : relative;
+                string item = $"{resultPath}:{line + 1}: {content}";
                 int bytes = Encoding.UTF8.GetByteCount(item) + 1;
                 if (count >= request.MaxResults || used + bytes > MaxOutput)
                 {

@@ -9,10 +9,10 @@ public partial class MainWindow
     private CancellationTokenSource? toolStop;
     private bool closeAfterTools;
     private ToolAttachment? attached;
-    private string? workspace, excerptText;
+    private string? workspace = LocalExcerpt.WorkstationScope, excerptText;
     private TaskCompletionSource<string?>? approval;
     private string? editAuditDirectory;
-    private TaskCompletionSource<bool>? toolReady;
+    private CancellationTokenSource? approvalOwner;
     private readonly SemaphoreSlim textRequestGate = new(1, 1);
     private readonly SemaphoreSlim editGate = new(1, 1);
     internal bool HasPendingRequest => approval != null;
@@ -27,50 +27,22 @@ public partial class MainWindow
         ToolStatus.Text = "未连接 · 需要独立授权的 SSH 工具入口。";
     }
 
-    private void PickWorkspace(object sender, RoutedEventArgs e)
-    {
-        var folder = new OpenFolderDialog { Title = "选择工作机项目", AddToRecent = false };
-        if (folder.ShowDialog(this) != true) return;
-        HidePublicKey();
-        try
-        {
-            workspace = LocalExcerpt.Root(folder.FolderName);
-            RootLabel.Text = workspace;
-            SaveWorkspace();
-            BindShortcuts();
-        }
-        catch { workspace = null; SessionDesk.Bind(null, null); RootLabel.Text = "请选择本机目录，不能包含链接。"; }
-    }
-
-    private static string WorkspaceFile => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "Workspace.txt");
-
     internal void LoadWorkspace()
     {
-        try
-        {
-            if (!File.Exists(WorkspaceFile)) return;
-            var saved = File.ReadAllText(WorkspaceFile).Trim();
-            if (saved.Length is not (> 0 and <= 260)) return;
-            workspace = LocalExcerpt.Root(saved);
-            RootLabel.Text = workspace;
-            BindShortcuts();
-        }
-        catch { workspace = null; }
-    }
-
-    private void SaveWorkspace()
-    {
-        try
-        {
-            if (workspace == null) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(WorkspaceFile)!);
-            File.WriteAllText(WorkspaceFile, workspace);
-        }
-        catch { }
+        workspace = LocalExcerpt.WorkstationScope;
+        RootLabel.Text = "访问范围：本机全部目录 · 当前 Windows 用户权限。无需选择项目。";
+        BindShortcuts();
     }
 
     internal void BindShortcuts()
+    {
+        // The endpoint is locked while a session runs, so its list must stay as it is.
+        if (terminal != null) return;
+        BindSessions();
+        RefreshHome();
+    }
+
+    private void BindSessions()
     {
         var host = DayHost.Text.Trim().Trim('[',']').ToLowerInvariant();
         try
@@ -89,7 +61,7 @@ public partial class MainWindow
 
     private ToolIdentity Identity(bool create)
     {
-        if (workspace == null) throw new SetupException("请先选择本机项目。");
+        if (workspace == null) throw new SetupException("工作机访问范围尚未初始化，请重新启动客户端。");
         int.TryParse(DayPort.Text, out int port);
         return ToolIdentity.Open(DayHost.Text.Trim().Trim('[',']'), port, DayUser.Text.Trim(), workspace, create);
     }
@@ -100,7 +72,7 @@ public partial class MainWindow
         try
         {
             using var id = Identity(true);
-            PublicDetails.Text = $"工具账户 {id.Device}\n项目 {id.Project}\n回环端口 {id.ReversePort}\n{ id.PublicKey }";
+            PublicDetails.Text = $"工具账户 {id.Device}\n工作机范围 {id.Project}\n回环端口 {id.ReversePort}\n{ id.PublicKey }";
             PublicDetails.Visibility = Visibility.Visible;
             ToolStatus.Text = "公钥已在本机准备好。仅向本人信任的独立维护人员提供以下授权信息。";
         }
@@ -129,34 +101,11 @@ public partial class MainWindow
         State.Text = "本地读取、修改、新建和命令直接执行；是否调用由 Claude Code 的权限控制。";
         try
         {
-            using var id = Identity(false);
-            var link = new ToolLink(id, KnownHosts, label => Dispatcher.BeginInvoke(() =>
-            {
-                if (toolStop == lease && !lease.IsCancellationRequested) ToolStatus.Text = label;
-            }), (range,ct) => Dispatcher.InvokeAsync(() => RequestText(lease, range, ct)).Task.Unwrap(),
-                (change,ct) => Dispatcher.InvokeAsync(() => RequestEdit(lease, change, ct)).Task.Unwrap(),
-                (command,ct) => Dispatcher.InvokeAsync(() => RequestCommand(lease, command, ct)).Task.Unwrap(),
-                attachment => Dispatcher.BeginInvoke(() =>
-            {
-                if (toolStop == lease && !lease.IsCancellationRequested) AttachTools(attachment);
-            }),
-                (globRequest,ct) => Dispatcher.InvokeAsync(() => RequestGlob(lease, globRequest, ct)).Task.Unwrap(),
-                (grepRequest,ct) => Dispatcher.InvokeAsync(() => RequestGrep(lease, grepRequest, ct)).Task.Unwrap(),
-                (imageRequest,ct) => Dispatcher.InvokeAsync(() => RequestImage(lease, imageRequest, ct)).Task);
-            await Task.Run(() => link.Run(lease.Token));
+            await RunLink(lease, text => ToolStatus.Text = text, AttachTools, () => lives.Find(x => x.Manual)?.Folder,
+                () => lives.Find(x => x.Manual)?.Pane);
         }
-        catch (SetupException ex) { ToolStatus.Text = ex.Message; }
-        catch (EndOfStreamException) { ToolStatus.Text = "对端已关闭，未完成的本地操作已取消。请确认远程会话后重新连接。"; }
-        catch (OperationCanceledException) { ToolStatus.Text = "连接已取消或超时。"; }
-        catch { ToolStatus.Text = "回连中断。请核对固定入口、独占连接和项目授权后重试。"; }
         finally
         {
-            if (lease.IsCancellationRequested) ToolStatus.Text = "已断开 · 未完成的本地请求已取消。";
-            lease.Cancel();
-            ClearRequest();
-            AttachTools(null);
-            toolReady?.TrySetResult(false);
-            toolReady = null;
             toolStop = null;
             ToggleTools(false);
             if (DailyTab.IsChecked == true) State.Text = DailyHint();
@@ -164,22 +113,31 @@ public partial class MainWindow
         }
     }
 
+    // Manual tool session from the settings page, used by the remote desktop or a terminal opened there.
     private void AttachTools(ToolAttachment? value)
     {
         attached = value;
-        if (value?.Session != null) toolReady?.TrySetResult(true);
         SessionDesk.SetLink(value?.Session, value?.Device);
-        terminal?.LinkState(value);
-        activeDesktop?.SetAttachment(terminal == null ? value : null);
+        var manual = lives.Find(x => x.Manual);
+        if (manual != null) manual.Link = value;
+        manual?.Pane?.LinkState(value);
+        activeDesktop?.SetAttachment(manual == null ? value : null);
     }
 
     private void StopToolLink(object sender, RoutedEventArgs e)
     {
         StopTools.IsEnabled = false;
         ToolStatus.Text = "正在断开…";
-        toolStop?.Cancel();
+        var lease = toolStop;
+        lease?.Cancel();
         AttachTools(null);
-        ClearRequest();
+        ClearRequest(lease);
+    }
+
+    // Ending one conversation must not answer a file request of another.
+    private void ClearRequest(CancellationTokenSource? lease)
+    {
+        if (approval != null && approvalOwner == lease) ClearRequest();
     }
 
     private void ClearRequest()
@@ -200,7 +158,7 @@ public partial class MainWindow
 
     private async Task<string?> RequestText(CancellationTokenSource lease, ReadRequest? range, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return null;
+        if (ct.IsCancellationRequested || !Serving(lease)) return null;
         if (range != null)
         {
             if (workspace == null) return null;
@@ -208,8 +166,8 @@ public partial class MainWindow
             {
                 var folder = workspace;
                 var text = await Task.Run(() => LocalExcerpt.Read(folder,
-                    Path.Combine(folder, range.Relative.Replace('/', '\\')), range), ct);
-                if (lease != toolStop || ct.IsCancellationRequested) return null;
+                    LocalExcerpt.EditPath(folder, range.Relative), range), ct);
+                if (!Serving(lease) || ct.IsCancellationRequested) return null;
                 return text;
             }
             catch (SetupException ex)
@@ -225,8 +183,10 @@ public partial class MainWindow
         {
             if (approval != null) return null;
             var pending = approval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            approvalOwner = lease;
             excerptText = null;
-            RequestLabel.Text = "请求一份项目文本";
+            string? asking = lives.Find(x => x.Lease == lease) is { } live ? SessionDesk.LabelOf(live.Id) : null;
+            RequestLabel.Text = asking == null ? "请求一份项目文本" : $"「{asking}」请求一份项目文本";
             PreviewText.Content = "选择文本文件";
             PreviewText.Visibility = Visibility.Visible;
             AllowText.IsEnabled = false;
@@ -240,13 +200,13 @@ public partial class MainWindow
             try
             {
                 var answer = await pending.Task.WaitAsync(ct);
-                if (lease != toolStop || ct.IsCancellationRequested) return null;
+                if (!Serving(lease) || ct.IsCancellationRequested) return null;
                 if (DailyTab.IsChecked == true) State.Text = answer == null ? "已拒绝。" : "已发送本次文本。";
                 return answer;
             }
             catch (OperationCanceledException)
             {
-                if (lease == toolStop && DailyTab.IsChecked == true) State.Text = "请求已过期或取消。";
+                if (Serving(lease) && DailyTab.IsChecked == true) State.Text = "请求已过期或取消。";
                 return null;
             }
             finally { if (approval == pending) ClearRequest(); }
@@ -256,13 +216,13 @@ public partial class MainWindow
 
     private async Task<SearchAnswer?> RequestGlob(CancellationTokenSource lease, GlobRequest request, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return new SearchAnswer(false, "Declined");
+        if (ct.IsCancellationRequested || !Serving(lease)) return new SearchAnswer(false, "Declined");
         if (workspace == null) return new SearchAnswer(false, "Unavailable");
         try
         {
             var folder = workspace;
             var text = await Task.Run(() => LocalSearch.Glob(folder, request, ct), ct);
-            if (lease != toolStop || ct.IsCancellationRequested) return new SearchAnswer(false, "Declined");
+            if (!Serving(lease) || ct.IsCancellationRequested) return new SearchAnswer(false, "Declined");
             if (DailyTab.IsChecked == true) State.Text = "已检索本地文件列表。";
             return new SearchAnswer(true, text);
         }
@@ -273,13 +233,13 @@ public partial class MainWindow
 
     private async Task<SearchAnswer?> RequestGrep(CancellationTokenSource lease, GrepRequest request, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return new SearchAnswer(false, "Declined");
+        if (ct.IsCancellationRequested || !Serving(lease)) return new SearchAnswer(false, "Declined");
         if (workspace == null) return new SearchAnswer(false, "Unavailable");
         try
         {
             var folder = workspace;
             var text = await Task.Run(() => LocalSearch.Grep(folder, request, ct), ct);
-            if (lease != toolStop || ct.IsCancellationRequested) return new SearchAnswer(false, "Declined");
+            if (!Serving(lease) || ct.IsCancellationRequested) return new SearchAnswer(false, "Declined");
             if (DailyTab.IsChecked == true) State.Text = "已检索本地文件内容。";
             return new SearchAnswer(true, text);
         }
@@ -288,15 +248,15 @@ public partial class MainWindow
         catch { return new SearchAnswer(false, "Unavailable"); }
     }
 
-    private ImageAnswer? RequestImage(CancellationTokenSource lease, ImageRequest request, CancellationToken ct)
+    private ImageAnswer? RequestImage(CancellationTokenSource lease, ImageRequest request, CancellationToken ct, TerminalPane? pane)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return new ImageAnswer(false, "Declined");
-        return terminal?.ReadImage(request) ?? new ImageAnswer(false, "Unavailable");
+        if (ct.IsCancellationRequested || !Serving(lease)) return new ImageAnswer(false, "Declined");
+        return pane?.ReadImage(request) ?? new ImageAnswer(false, "Unavailable");
     }
 
     private async Task<EditAnswer?> RequestEdit(CancellationTokenSource lease, EditRequest change, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return new EditAnswer(false, "Declined");
+        if (ct.IsCancellationRequested || !Serving(lease)) return new EditAnswer(false, "Declined");
         if (workspace == null) return new EditAnswer(false, "Unavailable");
         try
         {
@@ -305,8 +265,8 @@ public partial class MainWindow
             {
                 var folder = workspace;
                 var preview = await Task.Run(() => LocalEdit.Prepare(folder, change), ct);
-                if (lease != toolStop || ct.IsCancellationRequested) return new EditAnswer(false, "Declined");
-                var answer = LocalEdit.Apply(folder, preview, attached?.Device, editAuditDirectory);
+                if (!Serving(lease) || ct.IsCancellationRequested) return new EditAnswer(false, "Declined");
+                var answer = LocalEdit.Apply(folder, preview, attached?.Device ?? toolDevice, editAuditDirectory);
                 if (DailyTab.IsChecked == true)
                     State.Text = answer.Applied ? "已在本地执行文件操作。" :
                         $"未写入：{answer.LocalNote ?? answer.Message}";
@@ -323,13 +283,17 @@ public partial class MainWindow
         catch { return new EditAnswer(false, "Unavailable", "无法执行本地文件操作。"); }
     }
 
-    private async Task<CommandAnswer?> RequestCommand(CancellationTokenSource lease, CommandRequest request, CancellationToken ct)
+    private async Task<CommandAnswer?> RequestCommand(CancellationTokenSource lease, CommandRequest request, CancellationToken ct,
+        string? project = null)
     {
-        if (ct.IsCancellationRequested || lease != toolStop) return new CommandAnswer(false, "Declined");
+        if (ct.IsCancellationRequested || !Serving(lease)) return new CommandAnswer(false, "Declined");
         if (workspace == null) return new CommandAnswer(false, "Unavailable");
         var folder = workspace;
+        // A conversation in a project runs commands there unless Claude names another directory.
+        if (string.IsNullOrEmpty(request.WorkingDirectory) && project != null)
+            request = request with { WorkingDirectory = project };
         if (DailyTab.IsChecked == true) State.Text = "正在本地运行命令…";
-        var answer = await LocalShell.Run(folder, request, attached?.Device, editAuditDirectory, ct);
+        var answer = await LocalShell.Run(folder, request, attached?.Device ?? toolDevice, editAuditDirectory, ct);
         if (DailyTab.IsChecked == true) State.Text = answer.Ok ? "本地命令已执行。" : "本地命令未完成。";
         return answer;
     }
@@ -342,14 +306,15 @@ public partial class MainWindow
         excerptText = null;
         Excerpt.Clear();
         FileLabel.Text = "";
-        var file = new OpenFileDialog { Title = "选择本次发送的 UTF-8 文本", InitialDirectory = workspace,
+        var file = new OpenFileDialog { Title = "选择本次发送的 UTF-8 文本",
+            InitialDirectory = LocalExcerpt.DirectoryPath(workspace, ""),
             AddToRecent = false, DereferenceLinks = false, CheckFileExists = true };
         if (file.ShowDialog(this) != true || pending != approval) return;
         try
         {
             excerptText = LocalExcerpt.Read(workspace, file.FileName);
             Excerpt.Text = excerptText;
-            FileLabel.Text = Path.GetRelativePath(workspace, file.FileName) + " · 路径不会附加到正文";
+            FileLabel.Text = (workspace == LocalExcerpt.WorkstationScope ? file.FileName : Path.GetRelativePath(workspace, file.FileName)) + " · 路径不会附加到正文";
             AllowText.IsEnabled = true;
         }
         catch (SetupException ex) { FileLabel.Text = ex.Message; }

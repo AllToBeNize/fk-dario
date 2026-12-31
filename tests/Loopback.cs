@@ -1,5 +1,20 @@
 using JustCode;
 
+if (args is ["ssh-failure"])
+{
+    await SshFailureChecks.Run();
+    return;
+}
+if (args is ["join"])
+{
+    await JoinChecks.Run();
+    return;
+}
+if (args is ["parallel"])
+{
+    await ParallelChecks.Run();
+    return;
+}
 if (args is ["terminal"])
 {
     await ToolChecks.Terminal();

@@ -147,8 +147,7 @@ public partial class MainWindow
                 string prompt = bind
                     ? $"将 {user} 的新 IPv4 连接优先设为 {source}，直至手动还原或 VPS 重启。\n\n此操作会影响该账户的其他应用。程序不会修改 SSH、主路由或 IPv6。应用后将从此账户向 IPQuery 复查出口。仅用于本人获准的网络配置。\n\n确认应用到 {Host.Text}？"
                     : $"将移除 {Host.Text} 上由 JustCode 设置的工作账户临时 IPv4 出口策略。确认还原？";
-                if (MessageBox.Show(this, prompt, "单独确认网络更改", MessageBoxButton.YesNo,
-                                    MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (!Floating.Ask(this, prompt, "单独确认网络更改", "确认")) return;
                 request = bind ? new NetworkRequest("bind", source, user) : new NetworkRequest("restore");
             }
             SetBusy(true, check ? "正在检测出口和 Claude 网络连接…" : "正在处理临时网络策略，请保持连接…");

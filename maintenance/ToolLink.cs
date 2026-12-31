@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 
 namespace JustCode;
 
@@ -55,12 +56,17 @@ internal sealed class ToolIdentity : IDisposable
         root = LocalExcerpt.Root(root);
         directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JustCode", "ToolKeys");
         var key = Workstation.Open(host, port, user, create, Path.Combine(directory, Hash(root)),
-            missing: "缺少这个项目的工具密钥。请先准备专用公钥，再通过独立维护流程授权。");
+            missing: root == LocalExcerpt.WorkstationScope
+                ? "缺少这台工作机的工具密钥。请到设置点击「准备专用公钥」，再通过独立维护流程授权。"
+                : "缺少这个项目的工具密钥。请先准备专用公钥，再通过独立维护流程授权。");
         return new ToolIdentity(key, host, port, user, root, directory);
     }
 
     internal LinkOffer Offer() => new(Device, Project, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(10)),
         Guid.NewGuid().ToString("N"), Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)));
+    // The same for every connection of one conversation, so its tools find the way back. It only selects a socket; the
+    // credential of each connection stays random.
+    internal string SessionFor(Guid conversation) => Hash("justcode-tools\n" + Project + "\n" + conversation)[..20];
     internal ModernKeys Signer() => key.Signer();
     internal PrivateKeyAuthenticationMethod Authenticate() => new(Device, key.Signer());
     public void Dispose() => key.Dispose();
@@ -73,7 +79,8 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
                                Action<ToolAttachment?>? onBound = null,
                                Func<GlobRequest, CancellationToken, Task<SearchAnswer?>>? glob = null,
                                Func<GrepRequest, CancellationToken, Task<SearchAnswer?>>? grep = null,
-                               Func<ImageRequest, CancellationToken, Task<ImageAnswer?>>? image = null)
+                               Func<ImageRequest, CancellationToken, Task<ImageAnswer?>>? image = null,
+                               ToolHost? shared = null, string? session = null)
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -95,57 +102,57 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         lifetime.CancelAfter(TimeSpan.FromSeconds(35));
         var ct = lifetime.Token;
-        if (VpsSession.SavedFingerprint(identity.Host, identity.Port, knownHosts) == null)
-            throw new SetupException("尚未确认主机指纹。请先在配置页独立核实服务器。");
-        using var exclusive = new FileStream(Path.Combine(identity.DirectoryPath,"active.lock"), FileMode.OpenOrCreate,
-            FileAccess.ReadWrite, FileShare.None);
-        using var auth = identity.Authenticate();
-        var info = SshPath.Direct.For(identity.Host, identity.Port, identity.Device, auth);
-        info.Timeout = TimeSpan.FromSeconds(12);
-        using var ssh = new SshClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(15) };
-        string? verified = null;
-        ssh.HostKeyReceived += (_, e) => {
-            e.CanTrust = false;
-            var pin = "SHA256:" + Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('=');
-            e.CanTrust = VpsSession.CheckHost(identity.Host, identity.Port, pin, () => false, knownHosts);
-            if (e.CanTrust) verified = pin;
-        };
-        update("正在核对主机指纹和工具专用公钥…");
-        try { await ssh.ConnectAsync(ct); }
-        catch (Exception) when (!stop.IsCancellationRequested)
-        { throw new SetupException("SSH 验证失败。核对主机指纹和独立工具账户授权，不会改用管理账户。"); }
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.ExclusiveAddressUse = true;
-        listener.Start(1);
-        using var forward = new ForwardedPortRemote(IPAddress.Loopback, (uint)identity.ReversePort,
-            IPAddress.Loopback, (uint)((IPEndPoint)listener.LocalEndpoint).Port);
-        ssh.AddForwardedPort(forward);
-        update("SSH 已验证。正在验证反向回连、项目和会话…");
-        try { forward.Start(); }
-        catch { throw new SetupException("反向监听失败。检查专用端口占用和服务端转发授权。"); }
-        using var command = ssh.CreateCommand("justcode-tools-v1");
-        var completion = command.ExecuteAsync(ct);
-        using var input = command.CreateInputStream();
-        using var output = new StreamReader(command.OutputStream, Utf8, false, 1024, true);
+        using var own = shared == null ? new ToolHost(identity, knownHosts) : null;
+        var host = shared ?? own!;
+        if (own != null) await own.Connect(update, ct, stop);
+        await host.Pairing.WaitAsync(ct);
+        bool pairing = true;
+        void Paired()
+        {
+            if (!pairing) return;
+            pairing = false;
+            host.Pairing.Release();
+        }
+        SshCommand? command = null;
+        Task? completion = null;
+        Stream? input = null;
         var offer = identity.Offer();
+        if (session != null) offer = offer with { session = session };
         try
         {
+            try
+            {
+                command = host.Command();
+                completion = command.ExecuteAsync(ct);
+                input = command.CreateInputStream();
+            }
+            catch (Exception error) when (shared != null && !ct.IsCancellationRequested && error is SshException or InvalidOperationException)
+            {
+                throw new SetupException("服务器没有接受新的并行会话。请先结束一个对话，或检查 sshd 的 MaxSessions。");
+            }
+            using var output = new StreamReader(command.OutputStream, Utf8, false, 1024, true);
             await input.WriteAsync(Utf8.GetBytes(JsonSerializer.Serialize(offer) + "\n"), ct);
             await input.FlushAsync(ct);
-            var accept = listener.AcceptTcpClientAsync(ct).AsTask();
-            if (await Task.WhenAny(accept, completion) != accept) throw new SetupException("固定工具入口不可用或项目未获授权。");
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var accept = host.Accept(waiting.Token);
+            if (await Task.WhenAny(accept, completion) != accept)
+            {
+                // The listener stays open for other conversations, so this wait must not take their callback.
+                waiting.Cancel();
+                try { (await accept).Dispose(); } catch (Exception error) when (error is OperationCanceledException or SocketException) { }
+                throw new SetupException("固定工具入口不可用或项目未获授权。");
+            }
             using var peer = await accept;
-            // Keep the port reserved until the SSH transport closes. Never accept another peer.
             using var stream = peer.GetStream();
             using var reader = new StreamReader(stream, Utf8, false, 4096, true);
             var proof = JsonSerializer.Deserialize<LinkOffer>(await Line(reader, 768, ct));
             if (proof == null || !offer.Matches(proof)) throw new SetupException("回连凭证或项目不匹配。");
             await stream.WriteAsync("verified\n"u8.ToArray(), ct);
             if (await Line(output, 80, ct).WaitAsync(ct) != "ready " + offer.connection) throw new SetupException("服务端回执无效。");
+            Paired();
             lifetime.CancelAfter(TimeSpan.FromHours(8));
-            if (verified == null) throw new SetupException("没有通过主机指纹验证。");
             var attachment = new ToolAttachment(
-                $"{identity.Host.ToLowerInvariant()}:{identity.Port}/{verified}/{identity.User}",
+                $"{identity.Host.ToLowerInvariant()}:{identity.Port}/{host.Pin}/{identity.User}",
                 identity.Root, offer.session, identity.Device);
             onBound?.Invoke(attachment);
             update($"回连已验证 · 现在点「打开 Claude 终端」接入官方 CLI。会话编号 {offer.session}（本次有效）");
@@ -154,7 +161,6 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
                 onBound?.Invoke(attachment with { Session = null }); // Discard the one-use launch template.
                 update("MCP 已就绪 · 等待请求；本地工具权限由 Claude Code 控制。最长连接 8 小时。");
             }, glob, grep, image);
-            var control = Watch(output, ct);
             // Caller cancellation and connection loss are handled by failed.Task and
             // the outer finally; the source intentionally outlives this scope while
             // the detached reader/control tasks unwind after disconnect.
@@ -241,9 +247,15 @@ internal sealed class ToolLink(ToolIdentity identity, string knownHosts, Action<
         finally
         {
             lifetime.Cancel();
-            ssh.Disconnect();
-            listener.Stop();
-            try { await completion.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            // Send EOF while the transport is still available. Cleanup must not
+            // replace cancellation or the original connection failure.
+            try { input?.Dispose(); }
+            catch (Exception error) when (error is SshException or IOException or ObjectDisposedException) { }
+            Paired();
+            own?.Dispose();
+            if (completion != null) try { await completion.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            try { command?.Dispose(); }
+            catch (Exception error) when (error is SshException or IOException or ObjectDisposedException) { }
         }
     }
 
