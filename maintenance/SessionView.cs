@@ -189,5 +189,5 @@ public partial class MainWindow
 
     // The project line is plain text in the user's own message, so the official session shows exactly what was sent.
     internal static string FirstMessage(string text, string? folder) => folder == null || text.Length > 0 && text[0] is '/' or '!' or '#' ||
-        text.StartsWith("项目目录：", StringComparison.Ordinal) ? text : $"项目目录：{folder}（未指定目录的命令默认在此运行）\n\n{text}";
+        text.StartsWith("项目目录：", StringComparison.Ordinal) ? text : $"项目目录：{folder}（未指定目录的命令默认在此运行{(RuleTool.OwnFile(folder) is { } own ? $"；开始前先用 read_text 读取项目自带的 {own} 并遵守" : "")}）\n\n{text}";
 }

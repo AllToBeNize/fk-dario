@@ -24,6 +24,7 @@ const edit=toolInfo({name:'mcp__justcode__edit_text',input:{path:'D:/a.cs',old_t
 assert.equal(edit.label,'编辑');assert.equal(edit.change.added.length,1);
 assert.equal(toolInfo({name:'mcp__justcode__edit_text',input:{old_text:'1'}}).change,null);
 assert.equal(toolInfo({name:'Other',input:null}).label,'Other');
+assert.equal(userText('项目目录：D:\\demo（未指定目录的命令默认在此运行；开始前先用 read_text 读取项目自带的 D:\\demo\\CLAUDE.md 并遵守）\n\n你好').text,'你好');
 assert.deepEqual(userText('项目目录：D:\\demo\n\n看图\n\n[附加图片 img-0123456789abcdef，请用 justcode 的 view_image 工具逐张查看]'),{text:'看图',images:['img-0123456789abcdef']});
 const items=[{k:'text'},{k:'tool'},{k:'text'}];
 assert.equal(splitTurn(items,true).folded.length,2);assert.equal(splitTurn(items,false).folded.length,0);assert.equal(splitTurn(items.slice(0,2),true).folded.length,0);

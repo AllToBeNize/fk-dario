@@ -24,6 +24,14 @@ internal static class RuleTool
         catch (Exception) { return new(false, editing ? "Connection lost. The outcome is unknown: read the rule again before trying once more." : "Unavailable"); }
     }
 
+    // The CLAUDE.md the project itself comes with. The official program is on the server and cannot find it there.
+    internal static string? OwnFile(string? folder)
+    {
+        if (folder == null) return null;
+        try { return new[] { System.IO.Path.Combine(folder, "CLAUDE.md"), System.IO.Path.Combine(folder, ".claude", "CLAUDE.md") }.FirstOrDefault(System.IO.File.Exists); }
+        catch (ArgumentException) { return null; }
+    }
+
     private const string Old = "The server programs are older than this client and are being updated. Try again in a minute.";
     private static string Known(IReadOnlyList<(string Folder, string Name)> projects) => projects.Count == 0 ? "" : " Projects: " + string.Join(", ", projects.Select(x => $"{x.Name} ({x.Folder})"));
     private static string Title(string folder, IReadOnlyList<(string Folder, string Name)> projects) =>
@@ -42,6 +50,7 @@ internal static class RuleTool
             text.Append("## ").Append(layers[i].Title).Append("\n\n").Append(!files[i]!.Readable ? "(cannot be read)" : content.Length == 0 ? "(empty)" :
                 LocalExcerpt.Safe(content, RuleFile.Limit) ? content : "(not shown: it seems to contain a secret)").Append("\n\n");
         }
+        if (OwnFile(folder) is { } own) text.Append("## In the project folder\n\nThe project comes with its own ").Append(own).Append(". Read it with read_text and follow it too. It is part of the project: change it with edit_text only when the user means that file.");
         return new(true, text.ToString().TrimEnd());
     }
 
@@ -106,6 +115,18 @@ internal static class RuleTool
         Require(written.Count == 0 && files["all"] == "共用", "shared files untouched");
         var seen = await Do(null, null, null);
         Require(seen.Ok && seen.Message.Contains("账号") && seen.Message.Contains("共用") && seen.Message.Contains("改过") && !seen.Message.Contains("只给二"), "read");
+        string home = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "justcode-own-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(home, ".claude"));
+        try
+        {
+            Require(OwnFile(home) == null && OwnFile(null) == null, "no file of its own");
+            string inner = System.IO.Path.Combine(home, ".claude", "CLAUDE.md"), outer = System.IO.Path.Combine(home, "CLAUDE.md");
+            System.IO.File.WriteAllText(inner, "x");
+            Require(OwnFile(home) == inner, "inner file");
+            System.IO.File.WriteAllText(outer, "x");
+            Require(OwnFile(home) == outer && (await Do(null, null, null, home)).Message.Contains(outer), "file of its own");
+        }
+        finally { System.IO.Directory.Delete(home, true); }
         broken = true;
         Require((await Do(null, null, "丢了")).Message.Contains("unknown"), "unknown outcome");
     }
