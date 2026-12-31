@@ -88,9 +88,65 @@ public partial class MainWindow
         if (!remote.SetEquals([id]) || !rested.Contains(id) || dropped.Count != 0 || lives.Count != 0) throw new InvalidOperationException("running report");
         SeenRunning([]);
         if (remote.Count != 0 || rested.Count != 0) throw new InvalidOperationException("ended report");
+        // Deleting is refused before anything happens for a conversation that is not in the list.
+        EraseRequested(id);
+        if (erasing.Count != 0 || OwnedWindows.OfType<Floating>().Any()) throw new InvalidOperationException("erase unknown");
         using var request = JsonDocument.Parse(SessionPanel.JoinRequest("p", new SessionShortcut(id, "合成", new SessionChoice(0, 0, 2))));
         if (request.RootElement.EnumerateObject().Count() != 8 || !request.RootElement.GetProperty("join").GetBoolean() ||
             request.RootElement.GetProperty("mode").GetString() != "default") throw new InvalidOperationException("join request");
+    }
+
+    // Folding a project and showing more of it, with real clicks in a shown list.
+    private async Task CheckGroups()
+    {
+        static void Require(bool condition, string name) { if (!condition) throw new InvalidOperationException("groups " + name); }
+        static IEnumerable<T> All<T>(DependencyObject from) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                var child = VisualTreeHelper.GetChild(from, i);
+                if (child is T found) yield return found;
+                foreach (var inner in All<T>(child)) yield return inner;
+            }
+        }
+        var panel = new SessionPanel { Width = 270, Height = 700 };
+        panel.Picked += (_, _) => { };
+        panel.Bind(null, null);
+        for (int i = 0; i < 18; i++) panel.Create("甲" + i, "D:\\one");
+        for (int i = 0; i < 3; i++) panel.Create("乙" + i, i == 0 ? "D:\\TWO" : "D:\\two");
+        panel.Create("丙", null);
+        var layer = new Window { Content = panel, Left = Left, Top = Top, Width = 300, Height = 740, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        layer.Show();
+        async Task<int> Rows() { await Task.Delay(60); return All<ListBoxItem>(panel).Count(x => x.IsVisible && x.ActualHeight > 10); }
+        async Task Click(string text, int index = 0)
+        {
+            All<Button>(panel).Where(x => x.IsVisible && ((x.Content as string)?.StartsWith(text) == true || System.Windows.Automation.AutomationProperties.GetName(x) == text)).ElementAt(index).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+        }
+        try
+        {
+            Require(await Rows() == 5 + 3 + 1 && All<GroupItem>(panel).Count() == 3, $"first {await Rows()} {All<GroupItem>(panel).Count()}");
+            await Click("展开更多（13）");
+            Require(await Rows() == 15 + 3 + 1, "more");
+            await Click("展开更多（3）");
+            Require(await Rows() == 18 + 3 + 1 && !All<Button>(panel).Any(x => x.IsVisible && (x.Content as string)?.StartsWith("展开更多") == true), "all");
+            await Click("收起更多");
+            Require(await Rows() == 9, "fewer");
+            await Click("one");
+            Require(await Rows() == 4 && All<GroupItem>(panel).Count() == 3, "folded");
+            panel.Search.Text = "甲1";
+            Require(await Rows() == 9, "search shows folded ones " + await Rows());
+            panel.Search.Text = "";
+            Require(await Rows() == 4, "folded again");
+            panel.Create("甲新", "D:\\one");
+            Require(await Rows() == 9, "a new conversation opens its project");
+            await Click("对话");
+            Require(await Rows() == 8, "without a project");
+        }
+        finally { layer.Close(); }
+        var book = JsonSerializer.Deserialize<SessionBook>("{\"Defaults\":{\"Model\":0,\"Effort\":0,\"Mode\":2},\"Native\":true,\"Items\":[],\"Current\":\"00000000-0000-0000-0000-000000000000\"}")!;
+        book.Validate();
+        Require(book.Folded == null, "older list");
     }
 
     // Shows the real window off screen and opens each choice the way a click does. No connection is made.
@@ -118,6 +174,7 @@ public partial class MainWindow
             At(ConfigTab) < ActualHeight - 130) throw new InvalidOperationException("rail");
         await CheckFloating();
         await CheckJoined();
+        await CheckGroups();
         TerminalPane.CheckTab(TerminalHost);
         var look = Theme.Chosen;
         Theme.Apply(new Theme.Look(2, null, null, 1.27));

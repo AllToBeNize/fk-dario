@@ -327,7 +327,7 @@
                 </StackPanel>
             </DockPanel>
         </Border>
-        <local:SessionPanel x:Name="SessionDesk" Width="270" DockPanel.Dock="Left" Visibility="Collapsed" Picked="SessionPicked" Opened="SessionOpened" Stopped="StopRequested"/>
+        <local:SessionPanel x:Name="SessionDesk" Width="270" DockPanel.Dock="Left" Visibility="Collapsed" Picked="SessionPicked" Opened="SessionOpened" Stopped="StopRequested" Erased="EraseRequested"/>
                 <Thumb x:Name="DeskGrip" DockPanel.Dock="Left" Width="8" Margin="-8,0,0,0" Cursor="SizeWE" Focusable="False" ToolTip="拖动调整宽度，双击还原"
                        DragDelta="DeskDragged" DragCompleted="DeskDropped" MouseDoubleClick="DeskReset"
                        Visibility="{Binding Visibility, ElementName=SessionDesk}">

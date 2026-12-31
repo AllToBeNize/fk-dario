@@ -8,6 +8,7 @@ import pty
 import re
 import select
 import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -182,6 +183,38 @@ def resting(home, conversation):
             done = entry["type"] == "assistant" and message.get("stop_reason") in ("end_turn", "stop_sequence")
             return os.path.getmtime(paths[0]) if stopped or done else None
     return None
+
+
+# Where the official documentation says one conversation is stored. Nothing else in that folder is touched.
+RECORDS = ("projects/*/{}.jsonl", "projects/*/{}.orphaned-*.jsonl", "projects/*/{}.jsonl.superseded-*", "projects/*/{}",
+           "file-history/{}", "image-cache/{}", "session-env/{}", "tasks/{}", "debug/{}.txt", "todos/{}-*.json")
+
+
+def records(home, conversation):
+    root = os.path.realpath(os.path.join(home, ".claude"))
+    found = []
+    for pattern in RECORDS:
+        for path in glob.glob(os.path.join(glob.escape(root), *pattern.format(conversation).split("/"))):
+            # A folder that is really a link leads somewhere else and is left alone.
+            if os.path.realpath(os.path.dirname(path)) == os.path.dirname(path):
+                found.append(path)
+    return found
+
+
+def erase(project, home, conversation):
+    """Ends one conversation and deletes its records for good. True only when nothing of it is left."""
+    check(str(uuid.UUID(conversation)) == conversation)
+    if conversation in running(project) and not finish(name_of(project, conversation)):
+        return False
+    for path in records(home, conversation):
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
+        except OSError:
+            pass  # Reported by the check below.
+    return not records(home, conversation)
 
 
 def make_room(project, home):
@@ -454,6 +487,10 @@ def lasting(project, device, executable):
     if set(request) == {"project", "stop"}:
         check(request["project"] == project and str(uuid.UUID(request["stop"])) == request["stop"])
         send(1, json.dumps({"state": "stopped" if finish(name_of(project, request["stop"])) else "none"}).encode() + b"\n")
+        return 0
+    if set(request) == {"project", "delete"}:
+        check(request["project"] == project)
+        send(1, json.dumps({"state": "deleted" if erase(project, os.environ["HOME"], request["delete"]) else "failed"}).encode() + b"\n")
         return 0
     # A client that only wants to return must not start a conversation that has just ended.
     only = request.pop("join", False) is True

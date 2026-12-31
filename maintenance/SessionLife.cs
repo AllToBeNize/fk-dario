@@ -144,6 +144,50 @@ public partial class MainWindow
         catch (Exception ex) { Floating.Tell(this, ex is SetupException ? ex.Message : "没有连上服务器，对话没有停止。请稍后再试。", "停止运行"); }
     }
 
+    private readonly HashSet<Guid> erasing = [];
+
+    // Removes a conversation for good. The list entry goes only after the server confirmed the deletion.
+    private async void EraseRequested(Guid id)
+    {
+        if (SessionDesk.Find(id) is not { } item || erasing.Contains(id)) return;
+        var pane = lives.Find(x => x.Id == id)?.Pane;
+        if (pane is { Connected: true, Lasting: false })
+        {
+            Floating.Tell(this, "这个对话是按旧方式打开的。请先右键选“停止运行”，再彻底删除。", "彻底删除");
+            return;
+        }
+        if (!Floating.Ask(this, $"彻底删除「{item.Label}」？\n\n服务器上的对话记录、附图和文件快照都会删除，不能恢复。Claude 已经改过的项目文件不受影响。" +
+            (pane != null || remote.Contains(id) ? "\n\n它还在运行，会先停止。" : ""), "彻底删除", "彻底删除", danger: true)) return;
+        erasing.Add(id);
+        taken.Add(id);
+        try
+        {
+            using var key = TerminalKey(false);
+            if (lives.Find(x => x.Id == id)?.Pane is { } open)
+            {
+                open.Finish();
+                for (int i = 0; i < 150 && lives.Any(x => x.Id == id); i++) await Task.Delay(100);
+                if (lives.Any(x => x.Id == id)) throw new SetupException("对话没有停下来，没有删除。请稍后再试。");
+            }
+            await Task.Run(() => TerminalLink.Erase(key, KnownHosts, id));
+            foreach (var set in new[] { remote, rested, dropped }) set.Remove(id);
+            SessionDesk.Drop(id);
+            Forget(id);
+            drafts.Remove(id);
+            homeImages.Remove(id);
+            ShowLive();
+        }
+        catch (Exception ex)
+        {
+            Floating.Tell(this, ex is SetupException ? ex.Message : "连接中断，不能确定是否已经删除，对话仍保留在列表里。请稍后再试一次。", "彻底删除");
+        }
+        finally
+        {
+            erasing.Remove(id);
+            taken.Remove(id);
+        }
+    }
+
     // Closing the window leaves every conversation running on the server. Only an older server entry would interrupt them.
     protected override void OnClosing(CancelEventArgs e)
     {

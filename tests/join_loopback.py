@@ -103,6 +103,16 @@ def main():
             _, channel, _, request = begin("stopped")
             assert set(request) == {"project", "stop"}
             end(channel, 0)
+            for state in ("deleted", "failed"):
+                _, channel, _, request = begin(state)
+                assert set(request) == {"project", "delete"}
+                end(channel, 0)
+            # An entry that knows the command but not this request, and one that knows neither.
+            for greeting in (NEW + b"\n", b""):
+                _, server = accept()
+                channel, _ = command(server, NEW)
+                channel.sendall(greeting)
+                end(channel, 1)
             assert client.stdout.readline().strip() == "done", client.stderr.read()[-1500:]
             assert client.wait(15) == 0
         except Exception:

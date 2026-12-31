@@ -54,6 +54,14 @@ internal static class JoinChecks
         var lost = await Open((_, _, _) => true);
         Check(lost is { Ready: true, Link.Lasting: true, Link.Taken: false, Error: not null }, "lost", lost);
         await TerminalLink.Finish(identity, root, id);
+        await TerminalLink.Erase(identity, root, id);
+        foreach (var (name, words) in new[] { ("failed", "没有删干净"), ("silent", "旧版"), ("old", "旧版") })
+        {
+            string? told = null;
+            try { await TerminalLink.Erase(identity, root, id); }
+            catch (SetupException ex) { told = ex.Message; }
+            Check(told?.Contains(words) == true, "erase " + name, told ?? "accepted");
+        }
         Console.WriteLine("done");
     }
 }

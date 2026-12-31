@@ -130,6 +130,26 @@ internal sealed class TerminalLink
         finally { ssh.Disconnect(); }
     }
 
+    // Deletes the records of one conversation on the server. Returns only when the server confirmed it.
+    internal static async Task Erase(ToolIdentity identity, string known, Guid id)
+    {
+        const string old = "服务器上的会话入口还是旧版，不能删除对话。请先点“更新会话入口”。";
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var auth = new PrivateKeyAuthenticationMethod(identity.User, identity.Signer());
+        using var ssh = Client(identity, auth);
+        await Open(ssh, identity, known, limit.Token, CancellationToken.None);
+        var line = await Begin(ssh, "justcode-terminal-v2", JsonSerializer.Serialize(new { project = identity.Project, delete = id }), true, limit.Token)
+            ?? throw new SetupException(old);
+        try
+        {
+            string state;
+            try { state = await State(line.Output, limit.Token); }
+            catch (EndOfStreamException) { throw new SetupException(old); }
+            if (state != "deleted") throw new SetupException("服务器没有删干净，对话仍保留在列表里。请稍后再试。");
+        }
+        finally { ssh.Disconnect(); }
+    }
+
     internal async Task Run(ToolIdentity identity, string known, string request,
         Action ready, Action<string> render, CancellationToken stop, Action<SshClient, CancellationToken>? opened = null)
     {

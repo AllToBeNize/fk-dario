@@ -68,18 +68,19 @@ internal sealed class Floating : Window
         Close();
     }
 
-    private static Button Choice(string text, bool main)
+    private static Button Choice(string text, bool main, bool danger = false)
     {
         var button = new Button
         {
             Content = text, MinWidth = 84, Height = 34, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(10, 0, 0, 0), FontSize = 14,
-            Background = main ? Theme.Of(143, 187, 255) : Theme.Of(48, 52, 51), Foreground = main ? Theme.Of(20, 34, 56) : Theme.Of(236, 238, 237)
+            Background = danger ? TerminalPane.Warning : main ? Theme.Of(143, 187, 255) : Theme.Of(48, 52, 51),
+            Foreground = danger ? Theme.Of(24, 26, 25) : main ? Theme.Of(20, 34, 56) : Theme.Of(236, 238, 237)
         };
         AutomationProperties.SetName(button, text);
         return button;
     }
 
-    internal static Border Card(string title, string text, string? yes, string no, Action<bool> done)
+    internal static Border Card(string title, string text, string? yes, string no, Action<bool> done, bool danger = false)
     {
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
         var stay = Choice(no, yes == null);
@@ -89,7 +90,7 @@ internal sealed class Floating : Window
         buttons.Children.Add(stay);
         if (yes != null)
         {
-            var go = Choice(yes, true);
+            var go = Choice(yes, true, danger);
             go.Click += (_, _) => done(true);
             buttons.Children.Add(go);
         }
@@ -111,10 +112,10 @@ internal sealed class Floating : Window
         };
     }
 
-    internal static bool Ask(Window? owner, string text, string title, string yes)
+    internal static bool Ask(Window? owner, string text, string title, string yes, bool danger = false)
     {
         Floating? layer = null;
-        layer = new Floating(owner, Card(title, text, yes, "取消", answer => { layer!.agreed = answer; layer.Away(); }), false);
+        layer = new Floating(owner, Card(title, text, yes, "取消", answer => { layer!.agreed = answer; layer.Away(); }, danger), false);
         layer.Title = title;
         layer.ShowDialog();
         return layer.agreed;

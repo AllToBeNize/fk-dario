@@ -205,16 +205,56 @@
                  ItemContainerStyle="{StaticResource Row}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.GroupStyle>
                 <GroupStyle>
-                    <GroupStyle.HeaderTemplate>
-                        <DataTemplate>
-                            <DockPanel Margin="6,8,3,2" ToolTip="{Binding Name}">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="＋" Tag="{Binding Name}" Click="AddInGroup"
-                                        ToolTip="在这里新建对话" AutomationProperties.Name="在此分组新建对话"/>
-                                <TextBlock Text="{Binding Name, Converter={StaticResource FolderName}}" Foreground="{DynamicResource CA9AFAC}"
-                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                            </DockPanel>
-                        </DataTemplate>
-                    </GroupStyle.HeaderTemplate>
+                    <GroupStyle.ContainerStyle>
+                        <Style TargetType="GroupItem">
+                            <Setter Property="Focusable" Value="False"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="GroupItem">
+                                        <StackPanel Margin="0,4,0,2">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="＋" Tag="{Binding Name.Folder}" Click="AddInGroup"
+                                                        ToolTip="在这里新建对话" AutomationProperties.Name="在此分组新建对话" Margin="2,0,3,0"/>
+                                                <Button Style="{StaticResource Icon}" Tag="{Binding Name}" Click="FoldGroup" HorizontalContentAlignment="Stretch" Margin="0" Padding="5,3"
+                                                        ToolTip="{Binding Name.Hint}" AutomationProperties.Name="{Binding Name.Folder, Converter={StaticResource FolderName}}" AutomationProperties.HelpText="{Binding Name.Hint}">
+                                                    <DockPanel>
+                                                        <Path x:Name="Arrow" DockPanel.Dock="Left" Width="8" Height="8" Data="M1,2.5 L4,5.5 7,2.5" Stroke="{DynamicResource CA9AFAC}" StrokeThickness="1.4"
+                                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,7,0" RenderTransformOrigin=".5,.5" VerticalAlignment="Center"/>
+                                                        <Ellipse x:Name="Active" DockPanel.Dock="Right" Width="6" Height="6" Fill="{DynamicResource C8FBBFF}" Margin="6,0,2,0" Visibility="Collapsed"/>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Name.Summary}" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0,0,0"/>
+                                                        <TextBlock Text="{Binding Name.Folder, Converter={StaticResource FolderName}}" Foreground="{DynamicResource CA9AFAC}"
+                                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DockPanel>
+                                            <StackPanel x:Name="Inside">
+                                                <ItemsPresenter/>
+                                                <StackPanel x:Name="Foot" Orientation="Horizontal" Margin="7,0,0,0">
+                                                    <Button x:Name="MoreRows" Style="{StaticResource Icon}" Content="{Binding Name.More}" Tag="{Binding Name}" Click="ShowMoreRows" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
+                                                    <Button x:Name="FewerRows" Style="{StaticResource Icon}" Content="收起更多" Tag="{Binding Name}" Click="ShowFewerRows" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Visibility="Collapsed"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Name.Hidden}" Value="0"><Setter TargetName="MoreRows" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding Name.Extended}" Value="True"><Setter TargetName="FewerRows" Property="Visibility" Value="Visible"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding Name.Folded}" Value="True">
+                                                <Setter TargetName="Inside" Property="Visibility" Value="Collapsed"/>
+                                                <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><RotateTransform Angle="-90"/></Setter.Value></Setter>
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Name.Folded}" Value="True"/>
+                                                    <Condition Binding="{Binding Name.Active}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Active" Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </GroupStyle.ContainerStyle>
                 </GroupStyle>
             </ListBox.GroupStyle>
             <ListBox.ItemTemplate>

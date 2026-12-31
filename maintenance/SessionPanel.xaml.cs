@@ -34,7 +34,8 @@ internal record SessionChoice(int Model, int Effort, int Mode)
 internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice, string? Folder = null,
     bool? Started = null, DateTimeOffset? Used = null, QuotaShare? Share = null);
 
-internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current)
+// Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
+internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current, List<string>? Folded = null)
 {
     internal const int Limit = 500;
     internal static SessionBook Empty() => new(new(0, 0, 2), true, [], Guid.Empty);
@@ -48,7 +49,21 @@ internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionSho
     }
 }
 
-public sealed record SessionRow(Guid Id, string Label, string Group, string Tag, bool Live)
+// One project in the list. Hidden counts the conversations behind "show more".
+public sealed class SessionGroup(string folder)
+{
+    public string Folder => folder;
+    public bool Folded { get; init; }
+    public int Count { get; init; }
+    public int Hidden { get; init; }
+    public bool Extended { get; init; }
+    public bool Active { get; init; }
+    public string More => $"展开更多（{Hidden}）";
+    public string Summary => Folded ? Count.ToString() : "";
+    public string Hint => (folder.Length == 0 ? "没有指定项目的对话" : folder) + (Folded ? "\n点击展开" : "\n点击收起");
+}
+
+public sealed record SessionRow(Guid Id, string Label, SessionGroup Group, string Tag, bool Live)
 {
     // Shown as a turning ring instead of text.
     public bool Busy => Tag is "● 处理中" or "正在打开…";
@@ -81,6 +96,7 @@ public partial class SessionPanel : UserControl
     private string template = "";
     private Dictionary<Guid, string> live = [];
     public event Action<Guid>? Stopped;
+    public event Action<Guid>? Erased;
     private Guid renaming;
     private readonly HoverCard limitsCard;
 
@@ -250,20 +266,66 @@ public partial class SessionPanel : UserControl
             time.LocalDateTime.ToString("M月d日");
     }
 
+    private const int FirstRows = 5, MoreRows = 10;
+    private readonly Dictionary<string, int> shownMore = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsFolded(string folder) => book.Folded?.Contains(folder, StringComparer.OrdinalIgnoreCase) == true;
+
+    internal void SetFolded(string folder, bool folded)
+    {
+        if (IsFolded(folder) == folded) return;
+        var others = (book.Folded ?? []).Where(x => !x.Equals(folder, StringComparison.OrdinalIgnoreCase) &&
+            (x.Length == 0 || book.Items.Any(y => x.Equals(y.Folder, StringComparison.OrdinalIgnoreCase))));
+        book = book with { Folded = folded ? [.. others, folder] : [.. others] };
+        Refresh(true);
+    }
+
+    private void FoldGroup(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: SessionGroup group } && Search.Text.Trim().Length == 0) SetFolded(group.Folder, !group.Folded);
+    }
+
+    private void ShowMoreRows(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SessionGroup group }) return;
+        shownMore[group.Folder] = shownMore.GetValueOrDefault(group.Folder, FirstRows) + MoreRows;
+        ShowRows();
+    }
+
+    private void ShowFewerRows(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SessionGroup group }) return;
+        shownMore.Remove(group.Folder);
+        ShowRows();
+    }
+
     private void ShowRows()
     {
         bool before = loading;
         loading = true;
         string query = Search.Text.Trim();
-        var rows = book.Items.Where(x => query.Length == 0 || x.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-                FolderName.Of(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            .Select(x => new SessionRow(x.Id, x.Label, x.Folder ?? "", live.GetValueOrDefault(x.Id) is { Length: > 0 } state ? state : When(x.Used), live.GetValueOrDefault(x.Id) is { Length: > 0 }))
-            .OrderBy(x => x.Group.Length == 0).ToList();
+        var found = book.Items.Where(x => query.Length == 0 || x.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+            FolderName.Of(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase));
+        var rows = new List<SessionRow>();
+        foreach (var part in found.GroupBy(x => x.Folder ?? "", StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key.Length == 0))
+        {
+            var all = part.ToList();
+            int limit = query.Length > 0 ? int.MaxValue : shownMore.GetValueOrDefault(part.Key, FirstRows);
+            // The open conversation and those with something going on are never hidden behind "show more".
+            var shown = all.Where((x, i) => i < limit || x.Id == CurrentId || live.GetValueOrDefault(x.Id) is { Length: > 0 }).ToList();
+            var group = new SessionGroup(part.Key)
+            {
+                Folded = query.Length == 0 && IsFolded(part.Key), Count = all.Count, Hidden = all.Count - shown.Count,
+                Extended = query.Length == 0 && limit > FirstRows && all.Count > FirstRows, Active = all.Any(x => live.GetValueOrDefault(x.Id) is { Length: > 0 })
+            };
+            rows.AddRange(shown.Select(x => new SessionRow(x.Id, x.Label, group, live.GetValueOrDefault(x.Id) is { Length: > 0 } state ? state : When(x.Used),
+                live.GetValueOrDefault(x.Id) is { Length: > 0 })));
+        }
         var view = new ListCollectionView(rows);
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SessionRow.Group), null, StringComparison.OrdinalIgnoreCase));
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SessionRow.Group)));
         Sessions.ItemsSource = view;
         Sessions.SelectedItem = rows.Find(x => x.Id == CurrentId);
-        if (Sessions.SelectedItem != null) Sessions.ScrollIntoView(Sessions.SelectedItem);
+        if (Sessions.SelectedItem is SessionRow { Group.Folded: false } chosen) Sessions.ScrollIntoView(chosen);
         SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         loading = before;
     }
@@ -312,6 +374,7 @@ public partial class SessionPanel : UserControl
     {
         if (book.Items.Count >= SessionBook.Limit) throw new SetupException("对话列表已满，请先移除不需要的记录。");
         AddItem(label, folder);
+        SetFolded(folder ?? "", false);
         Refresh(true);
     }
 
@@ -446,6 +509,7 @@ public partial class SessionPanel : UserControl
         bool running = live.ContainsKey(item.Id);
         if (running) Option("停止运行", () => Stopped?.Invoke(item.Id));
         Option(running ? "从列表移除（先停止运行）" : "从列表移除", () => Remove(item), !running);
+        if (Erased != null && item.Started != false) Option("彻底删除…", () => Erased?.Invoke(item.Id));
         menu.IsOpen = true;
     }
 
@@ -508,9 +572,14 @@ public partial class SessionPanel : UserControl
     {
         if (!Floating.Ask(Window.GetWindow(this),$"从列表移除「{item.Label}」？\n服务器上的历史会保留，但这里不再显示，本机保存的记录会删除。",
             "移除对话", "移除")) return;
-        bool current = item.Id == CurrentId;
+        Drop(item.Id);
+    }
+
+    internal void Drop(Guid id)
+    {
+        bool current = id == CurrentId;
         EndRename();
-        Discard(item.Id);
+        Discard(id);
         if (!current) return;
         if (Picked != null) Picked.Invoke(this, EventArgs.Empty);
         else

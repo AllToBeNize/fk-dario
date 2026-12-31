@@ -15,7 +15,7 @@ import struct
 import sys
 import uuid
 
-VERSION = 5
+VERSION = 6
 HISTORY = 1500
 LINE = 24 * 1024 * 1024
 

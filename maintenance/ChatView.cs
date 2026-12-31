@@ -12,7 +12,7 @@ namespace JustCode;
 // Follows the official transcript of the open conversation over the terminal's own SSH connection. Read-only.
 internal static class ChatLink
 {
-    internal const int Version = 5;
+    internal const int Version = 6;
 
     internal static bool Outdated(string line)
     {
