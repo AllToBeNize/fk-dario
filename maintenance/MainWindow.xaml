@@ -359,9 +359,16 @@
                     <Grid MinHeight="{Binding ViewportHeight, ElementName=Body}" Margin="0,-20" MaxWidth="800">
                         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,24">
-                            <Border Width="50" Height="50" CornerRadius="16" BorderBrush="{DynamicResource C565C59}" BorderThickness="2" HorizontalAlignment="Center">
-                                <Path Data="M4,7.5 L8.5,12 4,16.5 M10,17 H14 M20,7.5 L15.5,12 20,16.5" Stroke="{DynamicResource C8B9390}" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,4,4"/>
-                            </Border>
+                            <!-- The face of the logo as a cat: head, inner ears, cheeks, eyes, mouth. The pink is the same in every theme. -->
+                            <Viewbox Height="72" HorizontalAlignment="Center">
+                                <Canvas Width="100" Height="80">
+                                    <Path Fill="{DynamicResource C8FBBFF}" Data="M14,46 C14,32 15,16 18,9 C19.5,5.5 23,5.5 26,8 L38,18 C45,16 55,16 62,18 L74,8 C77,5.5 80.5,5.5 82,9 C85,16 86,32 86,46 C86,66 72,76 50,76 C28,76 14,66 14,46 Z"/>
+                                    <Path Fill="#FFB3C1" Data="M21.5,22 C21.5,18 22,15 23,13.5 L31,20.5 C27,22 24,24.5 21.5,28 Z M78.5,22 C78.5,18 78,15 77,13.5 L69,20.5 C73,22 76,24.5 78.5,28 Z"/>
+                                    <Path Fill="#FF9DB0" Data="M19.5,56 A5.5,3.5 0 1 1 30.5,56 A5.5,3.5 0 1 1 19.5,56 Z M69.5,56 A5.5,3.5 0 1 1 80.5,56 A5.5,3.5 0 1 1 69.5,56 Z"/>
+                                    <Path Stroke="{DynamicResource C142238}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M30,37 L39,43 30,49 M70,37 L61,43 70,49"/>
+                                    <Path Stroke="{DynamicResource C142238}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M43,53 C43,58.5 50,58.5 50,53 C50,58.5 57,58.5 57,53"/>
+                                </Canvas>
+                            </Viewbox>
                             <TextBlock x:Name="HomeTitle" Text="我们应该做些什么？" FontSize="26" TextAlignment="Center" Margin="0,18,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Margin="0,0,0,18">
