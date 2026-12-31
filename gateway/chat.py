@@ -1,9 +1,10 @@
 """View of one official transcript, and the user's own answers to questions Claude asks in it.
 
 Started by terminal.py for the same authorized key. Follows only the requested session of this account,
-writes nothing, and never reads credentials. Of the settings it reads which plugins are on."""
+writes only the CLAUDE.md files named in rule_path, and never reads credentials. Of the settings it reads which plugins are on."""
 import collections
 import glob
+import hashlib
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import struct
 import sys
 import uuid
 
-VERSION = 7
+VERSION = 8
 HISTORY = 1500
 LINE = 24 * 1024 * 1024
 
@@ -255,7 +256,7 @@ def load(write, ended, project=""):
     keeper = status["attempt"](lambda: runpy.run_path(os.path.join(folder, "terminal.py"))["running"])
     while True:
         # Conversations that kept running on the server, by number only.
-        write({"k": "load", "running": status["attempt"](lambda: sorted(keeper(project))), **{name: status["attempt"](status[key]) for name, key in (("cpu", "processor"), ("memory", "memory"), ("disk", "disk"))},
+        write({"k": "load", "v": VERSION, "running": status["attempt"](lambda: sorted(keeper(project))), **{name: status["attempt"](status[key]) for name, key in (("cpu", "processor"), ("memory", "memory"), ("disk", "disk"))},
                "size": {name: status["attempt"](read) for name, read in (
                    ("cores", os.cpu_count), ("model", processor_name), ("memory", memory_size), ("disk", disk_size))}})
         if ended(3):
@@ -318,12 +319,64 @@ def skills(home):
     return list(found.values())[:300]
 
 
+RULE_LIMIT = 40000
+
+
+def rule_path(home, project, key):
+    """CLAUDE.md of the account, of all JustCode projects, or of a single one. The client cannot name any other file."""
+    check(isinstance(key, str) and re.fullmatch("([0-9a-f]{32}|all)?", key) and re.fullmatch("[0-9a-f]{32}", project))
+    root = os.path.join(os.path.realpath(home), ".claude")
+    if key == "all":
+        return os.path.join(root, "justcode", "CLAUDE.md")
+    return os.path.join(root, "justcode", project, key, "CLAUDE.md") if key else os.path.join(root, "CLAUDE.md")
+
+
+def rule_read(path):
+    """Text of the file, empty without one. None when it is not a plain, short text file in its own place."""
+    try:
+        if not os.path.lexists(path):
+            return "" if os.path.realpath(path) == path else None
+        if os.path.realpath(path) != path or not os.path.isfile(path) or os.path.getsize(path) > RULE_LIMIT:
+            return None
+        with open(path, encoding="utf-8", newline="") as source:
+            return source.read()
+    except (OSError, ValueError):
+        return None
+
+
+def rule(home, project, request):
+    """Reads one file, or replaces it when it still is what the user was looking at."""
+    path = rule_path(home, project, request["rule"])
+    now = rule_read(path)
+    if now is None or "text" not in request:
+        return {"k": "rule"} if now is None else {"k": "rule", "text": now}
+    text = request["text"]
+    check(isinstance(text, str) and "\0" not in text and len(text.encode("utf-8")) <= RULE_LIMIT)
+    if hashlib.sha256(now.encode("utf-8")).hexdigest() != request["before"]:
+        return {"k": "rule", "text": now, "ok": False}
+    if text:
+        os.makedirs(os.path.dirname(path), 0o700, exist_ok=True)
+        temp = path + ".justcode-new"
+        try:
+            with open(temp, "w", encoding="utf-8", newline="") as target:
+                target.write(text)
+                target.flush()
+                os.fsync(target.fileno())
+            os.replace(temp, path)
+        finally:
+            if os.path.lexists(temp):
+                os.unlink(temp)
+    elif os.path.lexists(path):
+        os.unlink(path)
+    return {"k": "rule", "text": text, "ok": rule_read(path) == text}
+
+
 def main(project):
     check(os.geteuid() != 0 and os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-chat-v1")
     raw = sys.stdin.buffer.readline(262144)
     check(raw.endswith(b"\n"))
     request = json.loads(raw)
-    check(request.pop("project") == project and set(request) in ({"id"}, {"id", "picture"}, {"id", "answer"}, {"load"}, {"skills"}))
+    check(request.pop("project") == project and set(request) in ({"id"}, {"id", "picture"}, {"id", "answer"}, {"load"}, {"skills"}, {"rule"}, {"rule", "text", "before"}))
     if "id" in request:
         check(str(uuid.UUID(request["id"])) == request["id"])
 
@@ -335,7 +388,9 @@ def main(project):
         # The client never sends more input, so readable means the connection has closed.
         return bool(select.select([0], [], [], wait)[0])
 
-    if "skills" in request:
+    if "rule" in request:
+        write(rule(os.environ["HOME"], project, request))
+    elif "skills" in request:
         write({"k": "skills", "items": skills(os.environ["HOME"])})
     elif "load" in request:
         load(write, ended, project)

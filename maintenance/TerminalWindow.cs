@@ -165,6 +165,7 @@ public partial class MainWindow
             pane.Review += ReviewRequested;
             pane.Ended += TerminalEnded;
             pane.Upgrade += UpgradeRequested;
+        pane.Behind += RefreshServer;
             live.Pane = pane;
             live.Id = id;
             rested.Remove(id);
@@ -271,7 +272,7 @@ internal sealed partial class TerminalPane : UserControl
     private readonly WebView2 view = new() { AllowExternalDrop = false, DefaultBackgroundColor = System.Drawing.Color.FromArgb(24, 26, 25) };
     private readonly TextBlock status = new()
     {
-        Foreground = Theme.Of(236, 238, 237), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+        Foreground = Theme.Of(236, 238, 237), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
         FontSize = 14.5, FontWeight = FontWeights.SemiBold
     };
     private readonly Button review = new() { Content = "处理文件请求", Visibility = Visibility.Collapsed,

@@ -766,11 +766,10 @@ public partial class SessionPanel : UserControl
             model = choice.Model == 0 ? null : SessionChoice.Models[choice.Model].ToLowerInvariant(),
             effort = choice.Effort == 0 ? null : SessionChoice.Levels[choice.Effort]
         })!;
-        if (RuleBook.Compose(AccountKey, Folder) is { } rules) request["rules"] = rules;
+        if (Folder is { } own) request["rule"] = RuleFile.Key(own);
         return request.ToJsonString();
     }
 
-    internal string? AccountKey => scope == null ? null : Convert.ToHexString(scope);
     internal IEnumerable<(string Folder, string Name)> Projects => (book.Projects ?? []).Select(x => (x, ProjectName(x)));
 
     internal SessionShortcut? Find(Guid id) => book.Items.Find(x => x.Id == id);

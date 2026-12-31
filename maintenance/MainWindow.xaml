@@ -611,12 +611,12 @@
                         </Border>
                         <Border Style="{StaticResource Panel}" Padding="15,13" Margin="0,0,0,12">
                             <DockPanel>
-                                <Button x:Name="EntryUpdate" DockPanel.Dock="Right" Content="检查并启用" Click="UpdateEntry" Padding="12,7" Margin="12,0,0,0"
+                                <Button x:Name="EntryUpdate" DockPanel.Dock="Right" Content="立即检查" Click="UpdateEntry" Padding="12,7" Margin="12,0,0,0"
                                         VerticalAlignment="Center" Background="{DynamicResource C324968}" Foreground="{DynamicResource CCDE2FF}"/>
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Text="会话用量显示"/>
+                                    <TextBlock FontWeight="SemiBold" Text="服务器上的 JustCode 程序"/>
                                     <TextBlock x:Name="EntryState" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"
-                                               Text="在会话页显示 5 小时和本周用量、上下文及服务器负载。更新前会列出改动并确认。"/>
+                                               Text="平时自动更新，不用管。只有自动更新失败时才需要点这里。"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

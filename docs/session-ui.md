@@ -24,13 +24,21 @@
 
 验证方法：`tests/test_erase.py`（合成目录）、`join_loopback.py` 和布局检查。
 
-2026-12-31｜总、账号、项目三层 rule，查看已安装的 skill｜本人为自己的官方对话写说明，查看自己账户安装的 skill。
+2026-12-31｜编辑服务器上的 `CLAUDE.md` 并在下一条消息生效，查看已安装的 skill｜本人为自己的官方对话写说明，查看自己账户安装的 skill。
 
-依据：当天联网核对官方的[CLI 参数](https://code.claude.com/docs/en/cli-reference)、[说明文件](https://code.claude.com/docs/en/memory)和[skill](https://code.claude.com/docs/en/skills)。官方提供 `--append-system-prompt` 追加说明，skill 从账户的 `~/.claude/skills` 和已安装的插件读取，用户可以输入 `/名称` 使用。
+依据：当天联网核对官方的[CLI 参数](https://code.claude.com/docs/en/cli-reference)、[说明文件](https://code.claude.com/docs/en/memory)、[钩子](https://code.claude.com/docs/en/hooks)和[skill](https://code.claude.com/docs/en/skills)。官方自己读取账户的 `~/.claude/CLAUDE.md`，提供 `--append-system-prompt-file` 从文件追加说明，并允许 `UserPromptSubmit` 和 `SessionStart` 钩子返回 `additionalContext`（上限 10000 字符）。skill 从账户的 `~/.claude/skills` 和已安装的插件读取，用户可以输入 `/名称` 使用。
 
-结论与限制：可以实现。官方进程在服务器上，读不到工作机的 `CLAUDE.md`，所以由客户端读取后随新对话的启动参数带上。总 rule 和账号 rule 加密保存在工作机，不写服务器的配置文件。官方在对话的第一次请求时记录这些说明，恢复对话时沿用原来的，压缩后才更新。启动参数能被同一服务器上的其他账户看到，因此界面提示不要写密码。skill 列表是固定的只读请求，只返回名称和说明；没有开放 Skill 工具，Claude 不会自己调用。
+结论与限制：可以实现。共三层，越具体越优先：账户的 `~/.claude/CLAUDE.md`，JustCode 所有项目的 `~/.claude/justcode/CLAUDE.md`，单个项目的 `~/.claude/justcode/<项目标识>/<文件夹标识>/CLAUDE.md`。用户当天明确要求 rule 放在服务器上，因此对“不写远端配置”开一个固定的例外，只能改这三种文件。客户端不能指定路径，链接和超过 40000 字节的文件拒绝处理，文件在别处改过时不覆盖。项目文件只交给该文件夹的对话，不读写工作机里的 `CLAUDE.md` 和 `AGENTS.md`。后两层在新对话启动时追加，不支持 `@` 导入。启动后改过的内容由钩子随下一条消息带上，改动太长时只带差异；压缩后重新带上与启动时不同的部分。skill 列表只读，只返回名称和说明；没有开放 Skill 工具，Claude 不会自己调用。
 
 验证方法：`tests/test_rules.py`、`join_loopback.py` 和布局检查。
+
+2026-12-31｜自动更新服务器上 JustCode 自己的程序｜本人维护自己的服务器。
+
+依据：不涉及 Claude 登录、额度和请求内容，上述官方依据不受影响。
+
+结论与限制：用户当天明确要求不再手动更新，因此对“不自动升级”开一个例外。客户端发现服务器程序较旧时，用本机已保存的管理登录更新一次，不再询问。仍只替换 `/usr/local/lib/justcode` 和工具通道的固定几个文件，先核对是已发布的旧版并保留备份，失败时还原。被改过的文件不覆盖。没有保存管理登录或更新失败时，对话顶部才显示“更新服务器”。
+
+验证方法：`tests/test_entry.py`、布局检查和真实更新结果。
 
 ## 用户任务与取舍
 

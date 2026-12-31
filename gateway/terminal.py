@@ -29,9 +29,9 @@ def check(value):
 
 
 def launch(request, project, device, executable):
-    # The user's own standing instructions, for the official flag that appends them. One argument, never a command.
-    rules = request.pop("rules") if "rules" in request else False
-    check(rules is False or isinstance(rules, str) and rules and rules[0] != "-" and "\0" not in rules and len(rules.encode("utf-8")) <= 100000)
+    # The project's own CLAUDE.md on this server, by a fixed name. The account's own is read by the official client itself.
+    rule = request.pop("rule", None)
+    check(rule is None or isinstance(rule, str) and re.fullmatch("[0-9a-f]{32}", rule))
     check(set(request) == {"project", "id", "resume", "model", "effort", "mode", "link"})
     check(re.fullmatch("[0-9a-f]{32}", project) and request["project"] == project)
     check(re.fullmatch("jct_[0-9a-f]{24}", device))
@@ -42,8 +42,6 @@ def launch(request, project, device, executable):
             "--permission-mode", "bypassPermissions" if allpass else ("plan" if request["mode"] == "plan" else "default"),
             # Only the question dialog. It reaches no files, commands or network; the workstation tools come over MCP.
             "--tools", "AskUserQuestion", "--strict-mcp-config"]
-    if rules:
-        argv.extend(["--append-system-prompt", rules])
     settings, ask = {}, os.path.join(os.path.dirname(STATUS), "ask.py")
     if os.path.isfile(STATUS):
         settings["statusLine"] = {"type": "command", "command": "/usr/bin/python3 -I -B " + shlex.quote(STATUS), "refreshInterval": 5}
@@ -51,6 +49,10 @@ def launch(request, project, device, executable):
         # The user answers in the JustCode window. The hook returns those answers and nothing else.
         settings["hooks"] = {"PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [
             {"type": "command", "command": "/usr/bin/python3 -I -B " + shlex.quote(ask), "timeout": 86400}]}]}
+        # Rules changed while the conversation is open go along with the next message, and again after compaction.
+        changed = {"type": "command", "command": "/usr/bin/python3 -I -B " + " ".join(map(shlex.quote, (ask, "rules", project, rule or "-"))), "timeout": 10}
+        settings["hooks"]["UserPromptSubmit"] = [{"hooks": [changed]}]
+        settings["hooks"]["SessionStart"] = [{"matcher": "compact", "hooks": [changed]}]
     if settings:
         argv.extend(["--settings", json.dumps(settings)])
     for key, allowed in (("model", ("sonnet", "opus", "haiku")),
@@ -67,6 +69,48 @@ def launch(request, project, device, executable):
         env["JUSTCODE_SESSION"] = request["link"]
         argv.extend(["--mcp-config", "/etc/justcode/" + device + ".json"])
     return argv, env
+
+
+def plain(path):
+    """A short text file in its own place, or nothing. A bad rule file never stops a conversation."""
+    try:
+        if os.path.realpath(path) == path and os.path.isfile(path) and os.path.getsize(path) <= 40000:
+            with open(path, encoding="utf-8") as source:
+                return source.read().strip()
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def begin_rules(home, project, rule, conversation, resume):
+    """Flags that hand the CLAUDE.md for all projects, and the one of this project, to a conversation that is about to start.
+
+    Remembers what it started with, so the hook in ask.py can tell what has changed since."""
+    root = os.path.join(os.path.realpath(home), ".claude", "justcode")
+    folder = os.path.join(root, "conversations")
+    path = os.path.join(folder, conversation)
+    base = {"all": plain(os.path.join(root, "CLAUDE.md")), "project": plain(os.path.join(root, project, rule, "CLAUDE.md")) if rule else ""}
+    try:
+        old = None
+        if os.path.isfile(path + ".json"):
+            with open(path + ".json", encoding="utf-8") as source:
+                old = json.load(source)
+        if not any(base.values()) and old is None:
+            return []
+        # A resumed conversation keeps the text it was first started with until it is compacted.
+        seen = (old or {}).get("seen", {}) if resume else base
+        os.makedirs(folder, 0o700, exist_ok=True)
+        files = {".json": json.dumps({"base": base, "seen": seen})}
+        parts = [title + "\n\n" + base[key] for key, title in (("all", "# \u6240\u6709\u9879\u76ee\u7684 CLAUDE.md"), ("project", "# \u5f53\u524d\u9879\u76ee\u7684 CLAUDE.md")) if base[key]]
+        if parts:
+            files[".md"] = "\u4ee5\u4e0b\u662f\u7528\u6237\u5199\u7684\u89c4\u5219\uff0c\u8bf7\u9075\u5b88\u3002\u6709\u51b2\u7a81\u65f6\uff0c\u4ee5\u540e\u9762\u66f4\u5177\u4f53\u7684\u4e3a\u51c6\u3002\n\n" + "\n\n".join(parts) + "\n"
+        for ending, text in files.items():
+            with open(path + ".new", "w", encoding="utf-8") as target:
+                target.write(text)
+            os.replace(path + ".new", path + ending)
+        return ["--append-system-prompt-file", path + ".md"] if parts else []
+    except (OSError, ValueError, AttributeError):
+        return []
 
 
 def send(fd, data):
@@ -192,7 +236,8 @@ def resting(home, conversation):
 
 # Where the official documentation says one conversation is stored. Nothing else in that folder is touched.
 RECORDS = ("projects/*/{}.jsonl", "projects/*/{}.orphaned-*.jsonl", "projects/*/{}.jsonl.superseded-*", "projects/*/{}",
-           "file-history/{}", "image-cache/{}", "session-env/{}", "tasks/{}", "debug/{}.txt", "todos/{}-*.json")
+           "file-history/{}", "image-cache/{}", "session-env/{}", "tasks/{}", "debug/{}.txt", "todos/{}-*.json",
+           "justcode/conversations/{}.json", "justcode/conversations/{}.md")
 
 
 def records(home, conversation):
@@ -486,10 +531,8 @@ def lasting(project, device, executable, command="justcode-terminal-v2"):
     # An older entry ends without this line, which tells the client to use the older command.
     send(1, command.encode() + b"\n")
     signal.alarm(25)
-    # Only the newer command carries rules, so only it may be long.
-    limit = 262144 if command == "justcode-terminal-v3" else 1024
-    raw = sys.stdin.buffer.raw.readline(limit + 1)
-    check(raw.endswith(b"\n") and len(raw) <= limit)
+    raw = sys.stdin.buffer.raw.readline(1025)
+    check(raw.endswith(b"\n") and len(raw) <= 1024)
     request = json.loads(raw)
     if set(request) == {"project", "stop"}:
         check(request["project"] == project and str(uuid.UUID(request["stop"])) == request["stop"])
@@ -501,6 +544,7 @@ def lasting(project, device, executable, command="justcode-terminal-v2"):
         return 0
     # A client that only wants to return must not start a conversation that has just ended.
     only = request.pop("join", False) is True
+    rule = request.get("rule")
     argv, env = launch(request, project, device, executable)
     name = name_of(project, request["id"])
     os.chdir(env["HOME"])
@@ -508,6 +552,8 @@ def lasting(project, device, executable, command="justcode-terminal-v2"):
     if link is None and only:
         send(1, b'{"state": "none"}\n')
         return 0
+    if link is None:
+        argv.extend(begin_rules(env["HOME"], project, rule, request["id"], request["resume"]))
     if link is None:
         try:
             make_room(project, env["HOME"])
@@ -534,6 +580,7 @@ def serve(project, device, executable):
     argv, env = launch(request, project, device, executable)
     # An older client must not open a second copy of a conversation that is still running.
     check(join(name_of(project, request["id"]), {"info": True}) is None)
+    argv.extend(begin_rules(env["HOME"], project, None, request["id"], request["resume"]))
     os.chdir(env["HOME"])
     # Close-on-exec pipe distinguishes a missing executable from a started process.
     reader, writer = os.pipe()
@@ -590,7 +637,7 @@ if __name__ == "__main__":
         # Read-only view of the same conversation, for the same authorized key.
         if os.environ.get("SSH_ORIGINAL_COMMAND") == "justcode-chat-v1" and os.path.isfile(CHAT):
             os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", "-B", CHAT, sys.argv[1]])
-        if os.environ.get("SSH_ORIGINAL_COMMAND") in ("justcode-terminal-v2", "justcode-terminal-v3"):
+        if os.environ.get("SSH_ORIGINAL_COMMAND") in ("justcode-terminal-v2", "justcode-terminal-v4"):
             sys.exit(lasting(*sys.argv[1:4], os.environ["SSH_ORIGINAL_COMMAND"]))
         serve(*sys.argv[1:])
     except Exception:

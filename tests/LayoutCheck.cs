@@ -165,21 +165,17 @@ public partial class MainWindow
 
     private async Task CheckBoards()
     {
-        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "justcode-rules-" + Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateDirectory(folder);
-        try
-        {
-            RuleBook.Check(folder);
-            new RuleBoard().Check(folder);
-            await SkillBoard.Check();
-            RuleTab.IsChecked = true;
-            UpdateLayout();
-            if (Board.Visibility != Visibility.Visible || Board.Child is not RuleBoard || Body.Visibility != Visibility.Collapsed || FooterBar.Visibility != Visibility.Collapsed || SessionDesk.Visibility != Visibility.Collapsed)
-                throw new InvalidOperationException("rule tab");
-            DailyTab.IsChecked = true;
-            if (Board.Visibility != Visibility.Collapsed || Board.Child != null) throw new InvalidOperationException("rule tab left");
-        }
-        finally { System.IO.Directory.Delete(folder, true); }
+        await RuleBoard.Check();
+        await SkillBoard.Check();
+        // The page itself, without a server behind it.
+        rulePage = new RuleBoard((_, _, _) => Task.FromResult<RuleFile?>(null));
+        RuleTab.IsChecked = true;
+        UpdateLayout();
+        if (Board.Visibility != Visibility.Visible || Board.Child is not RuleBoard || Body.Visibility != Visibility.Collapsed || FooterBar.Visibility != Visibility.Collapsed || SessionDesk.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("rule tab");
+        DailyTab.IsChecked = true;
+        if (Board.Visibility != Visibility.Collapsed || Board.Child != null) throw new InvalidOperationException("rule tab left");
+        rulePage = null;
     }
 
     private async Task CheckPictures()
@@ -523,9 +519,29 @@ public partial class MainWindow
             }
             if (area.Left < 150 || right > state.Left || area.Height > 46) throw new InvalidOperationException($"header {width}: {area} {state}");
         }
+        // The conversation's name stays one readable line beside every button.
+        void Head(int width)
+        {
+            var pane = new TerminalPane(null, "", "", false);
+            var name = pane.Head.Children.OfType<TextBlock>().Single();
+            name.Text = "合成的很长的会话名称 合成的很长的会话名称";
+            foreach (var button in pane.Head.Children.OfType<Button>().Skip(width < 1000 ? 2 : 1)) (button.Content, button.Visibility) = (button.Content ?? "终端", Visibility.Visible);
+            ShowHead(pane.Head, width);
+            root.UpdateLayout();
+            var line = name.TransformToAncestor(root).TransformBounds(new Rect(name.RenderSize));
+            var next = Vitals.TransformToAncestor(root).TransformBounds(new Rect(Vitals.RenderSize));
+            var all = pane.Head.TransformToAncestor(root).TransformBounds(new Rect(pane.Head.RenderSize));
+            Console.Error.WriteLine($"head {width}: name {line} vitals {next}");
+            if (line.Height > 26 || line.Width < 110 || all.Right > next.Left || all.Bottom > 60) throw new InvalidOperationException($"head {width}: {line} {all} {next}");
+            ShowHead(null, width);
+            root.UpdateLayout();
+            pane.DisposeView();
+        }
         Header(1120);
+        Head(1120);
         Render("sessionsNarrow", 810, 555);
         Header(810);
+        Head(810);
         using (var sizes = System.Text.Json.JsonDocument.Parse("""{"size":{"cores":2,"model":"Synthetic CPU","memory":[1097728,3984588],"disk":[6710886,39531315]}}"""))
             Vitals.DisplayShares(3, 27, 17, "52 ms", false, ServerSize.Parse(sizes.RootElement));
         string vitals = System.Windows.Automation.AutomationProperties.GetName(Vitals);

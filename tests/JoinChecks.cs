@@ -53,12 +53,12 @@ internal static class JoinChecks
         Check(full is { Ready: false, Error: not null } && full.Error.Contains("8 个"), "full", full);
         var lost = await Open((_, _, _) => true);
         Check(lost is { Ready: true, Link.Lasting: true, Link.Taken: false, Error: not null }, "lost", lost);
-        // Rules go only to an entry that takes them; an older one still opens the conversation.
-        request = JsonSerializer.Serialize(new { project = identity.Project, id, rules = "合成规则" });
+        // A project's rule goes only to an entry that takes it; an older one still opens the conversation.
+        request = JsonSerializer.Serialize(new { project = identity.Project, id, rule = new string('c', 32) });
         var ruled = await Open((_, _, _) => true);
-        Check(ruled is { Ready: true, Error: null, Shown: "ruled" } && !TerminalLink.RulesLeft, "rules", ruled);
+        Check(ruled is { Ready: true, Error: null, Shown: "ruled" }, "rules", ruled);
         ruled = await Open((_, _, _) => true);
-        Check(ruled is { Ready: true, Error: null, Shown: "plain" } && TerminalLink.RulesLeft, "rules left out", ruled);
+        Check(ruled is { Ready: true, Error: null, Shown: "plain" }, "rules left out", ruled);
         await TerminalLink.Finish(identity, root, id);
         await TerminalLink.Erase(identity, root, id);
         foreach (var (name, words) in new[] { ("failed", "没有删干净"), ("silent", "旧版"), ("old", "旧版") })

@@ -37,6 +37,7 @@ public partial class MainWindow
     {
         StatusName.Text = state;
         StatusName.Foreground = color;
+        if (IsInitialized) ShowHead();
     }
 
     private void RegionModeChanged(object sender, RoutedEventArgs e)

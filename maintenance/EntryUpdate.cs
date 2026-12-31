@@ -25,7 +25,9 @@ internal sealed partial class VpsSession
          // Before a conversation could be deleted.
          "dd3f036743ef58698d4b7494c3a49d4656a8e0ca35a06065c1666580685998f6",
          // Before rules and the list of skills.
-         "1e1c901b87a9faa21c670b9bf785d5eef1358ca8fb4e26112ddea398838039a6"];
+         "1e1c901b87a9faa21c670b9bf785d5eef1358ca8fb4e26112ddea398838039a6",
+         // Before rules were files on the server.
+         "6d36f4f5ef0dc09a238c30f9ec5c8d8aa1e40708ced4255c53f629f028a014aa"];
     // The tool adapter before it could reconnect, with either kind of line ending.
     private static readonly string[] KnownAdapters =
         ["168c3f3e51b991e3f64b1e0fca937822aa15177f208f08ce7887c4fe7a2fa262", "4487eb3bc77c36a5767fc216d67e985a1022a13c6512aab3533e7f6c821e5248"];
@@ -107,13 +109,42 @@ public partial class MainWindow
     }
 
     // Offered in a conversation whose server entry is older than this client.
+    private bool refreshed;
+
+    // Brings the server's own JustCode programs up to this client's version, once per start and without asking.
+    private async void RefreshServer()
+    {
+        if (refreshed) return;
+        refreshed = true;
+        try
+        {
+            for (int i = 0; (busy || startingSession) && i < 240 && !leaving; i++) await Task.Delay(500);
+            if (leaving) return;
+            if (busy || startingSession) { refreshed = false; return; }
+            EntryState.Foreground = Muted;
+            await Upgrade(null, true);
+        }
+        catch { EntryState.Foreground = Red; }
+        ChatLink.Stale = false;
+        if (EntryState.Foreground == Green) return;
+        // From here on the button in the conversation offers it.
+        ChatLink.Manual = joinSoon = true;
+        foreach (var live in lives) live.Pane?.ReportOld(true);
+    }
+
     private async void UpgradeRequested(TerminalPane? pane)
     {
-        void Tell(string text) { if (pane != null) pane.Tell(text); else TellHome(text); }
+        await Upgrade(pane, false);
+        if (EntryState.Foreground == Green) ChatLink.Manual = false;
+    }
+
+    private async Task Upgrade(TerminalPane? pane, bool quiet)
+    {
+        void Tell(string text) { if (quiet) return; if (pane != null) pane.Tell(text); else TellHome(text); }
         if (busy) { Tell("正在执行其他任务，请稍后再试。"); return; }
         if ((permitted ? session : null) is not { } ssh)
         {
-            // The login saved on this PC, only for this confirmed update.
+            // The login saved on this PC, only for this fixed update.
             Tell("正在连接服务器…");
             try { ssh = await ConnectSaved(CancellationToken.None); }
             catch (Exception ex) { Tell((ex is SetupException ? ex.Message : "没有连上服务器。") + "可以先在设置页连接服务器，再点这里更新。"); return; }
@@ -132,20 +163,7 @@ public partial class MainWindow
             string state = await Task.Run(() => ssh.UpdateEntryAsync(false));
             if (state == "outdated")
             {
-                if (!Floating.Ask(this, $"将在 {Host.Text} 更新会话入口：\n\n" +
-                    "• 对话会留在服务器上继续运行，关闭或重启客户端不会中断\n" +
-                    "• 可以彻底删除对话\n" +
-                    "• 新对话会带上你写的 rule，可以查看已安装的 skill\n" +
-                    "• 顶部显示 CPU、内存和磁盘的具体数值\n" +
-                    "• 重新打开客户端后，对话会自动接回，也能继续使用这台电脑上的工具\n\n" +
-                    "更新的是服务器上 JustCode 自己的几个程序（/usr/local/lib/justcode 和工具通道的 link.py），原文件会保留备份。不改 SSH、账户或 Claude 登录。\n\n" +
-                    "正在运行的对话不受影响，但要停止后重新打开一次，才会按新方式运行。",
-                    "更新会话入口", "更新"))
-                {
-                    EntryState.Text = "未更新";
-                    State.Text = "没有更改服务器。";
-                    return;
-                }
+                // The click was the decision; the button says what it does.
                 State.Text = "正在更新并验证…";
                 state = await Task.Run(() => ssh.UpdateEntryAsync(true));
             }

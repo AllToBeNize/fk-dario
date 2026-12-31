@@ -12,7 +12,7 @@ import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD, NEW = b"justcode-terminal-v1", b"justcode-terminal-v2"
-NEWEST = b"justcode-terminal-v3"
+NEWEST = b"justcode-terminal-v4"
 
 
 class Server(paramiko.ServerInterface):
@@ -111,7 +111,7 @@ def main():
                     end(channel, 1)
                     channel, reader = command(server, NEW)
                 channel.sendall((NEW if old else NEWEST) + b"\n")
-                assert json.loads(reader.readline()).get("rules") == (None if old else "合成规则")
+                assert json.loads(reader.readline()).get("rule") == (None if old else "c" * 32)
                 channel.sendall(b'{"state": "started"}\n' + shown)
                 end(channel, 0)
             _, channel, _, request = begin("stopped")

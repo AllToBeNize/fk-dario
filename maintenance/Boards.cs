@@ -39,162 +39,6 @@ internal static class BoardParts
     };
 }
 
-internal sealed class RuleBoard : DockPanel
-{
-    private sealed record Target(string Key, string Name, string About, string Place, string? Folder);
-    private readonly Dictionary<string, (string Saved, string Text)> open = [];
-    private readonly StackPanel list = new();
-    private readonly TextBlock title = BoardParts.Words("", 21, BoardParts.Text, true), about = BoardParts.Words("", 14, BoardParts.Quiet, margin: new Thickness(0, 4, 0, 18));
-    private readonly TextBlock place = new() { FontSize = 13, Foreground = BoardParts.Quiet, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock note = BoardParts.Words("", 13, BoardParts.Quiet, margin: new Thickness(2, 12, 0, 0));
-    private readonly TextBox editor = new()
-    {
-        AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, MinHeight = 320, FontSize = 14, Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0),
-        Background = Brushes.Transparent, Foreground = BoardParts.Text, CaretBrush = BoardParts.Text, BorderThickness = new Thickness(0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        VerticalContentAlignment = VerticalAlignment.Top
-    };
-    private readonly Button save, undo;
-    private List<Target> targets = [];
-    private string current = RuleBook.Everything;
-    private bool showing;
-
-    internal RuleBoard()
-    {
-        var side = BoardParts.Side(list);
-        SetDock(side, Dock.Left);
-        Children.Add(side);
-        save = BoardParts.Action("保存", true, Save);
-        undo = BoardParts.Action("撤销修改", false, () => { if (open.TryGetValue(current, out var x)) { open[current] = (x.Saved, x.Saved); Show(); } });
-        var head = new DockPanel { Margin = new Thickness(16, 8, 10, 8) };
-        SetDock(save, Dock.Right);
-        SetDock(undo, Dock.Right);
-        foreach (var part in new UIElement[] { save, undo, place }) head.Children.Add(part);
-        var card = new DockPanel();
-        var top = new Border { BorderBrush = BoardParts.Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = head };
-        SetDock(top, Dock.Top);
-        card.Children.Add(top);
-        card.Children.Add(editor);
-        var page = new DockPanel { MaxWidth = 860, Margin = new Thickness(32, 26, 32, 24) };
-        foreach (var part in new[] { title, about }) { SetDock(part, Dock.Top); page.Children.Add(part); }
-        SetDock(note, Dock.Bottom);
-        page.Children.Add(note);
-        page.Children.Add(new Border { Background = BoardParts.Card, BorderBrush = BoardParts.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = card });
-        Children.Add(page);
-        AutomationProperties.SetName(editor, "rule 内容");
-        editor.TextChanged += (_, _) =>
-        {
-            if (showing || !open.TryGetValue(current, out var x)) return;
-            open[current] = (x.Saved, editor.Text);
-            Mark();
-        };
-    }
-
-    internal void Refresh(string? account, string accountName, IEnumerable<(string Folder, string Name)> projects)
-    {
-        targets = [new(RuleBook.Everything, "总 rule", "对所有账号、所有项目的新对话生效", "存在这台电脑", null)];
-        if (account != null) targets.Add(new(account, "账号 rule", "只对当前服务器账号的新对话生效", "存在这台电脑，账号：" + accountName, null));
-        targets.AddRange(projects.Select(x => new Target("project " + x.Folder, x.Name, "只对这个项目的新对话生效，其他工具和同事也会读到这个文件", RuleBook.ProjectFile(x.Folder), x.Folder)));
-        if (targets.All(x => x.Key != current)) current = RuleBook.Everything;
-        // Something edited in another program shows up here; what is being typed stays.
-        foreach (var (key, value) in open.ToArray()) if (value.Saved == value.Text) open.Remove(key);
-        Show();
-    }
-
-    private Target Chosen => targets.First(x => x.Key == current);
-    private static string Load(Target target) => (target.Folder == null ? RuleBook.Read(target.Key) : RuleBook.ReadProject(target.Place)).Replace("\r\n", "\n").Replace("\n", "\r\n");
-
-    private void Show()
-    {
-        list.Children.Clear();
-        list.Children.Add(BoardParts.Words("Rule", 15, BoardParts.Text, true, new Thickness(10, 0, 0, 6)));
-        foreach (var target in targets)
-        {
-            if (target.Folder != null && targets.Find(x => x.Folder != null) == target) list.Children.Add(BoardParts.Words("项目 rule", 14.5, BoardParts.Text, true, new Thickness(10, 16, 0, 4)));
-            var name = new TextBlock { Text = target.Name, FontSize = 14, Foreground = BoardParts.Text, TextTrimming = TextTrimming.CharacterEllipsis, Width = 210 };
-            var item = new Button { Content = name, Tag = target.Key, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 1, 0, 1), Background = target.Key == current ? BoardParts.Picked : Brushes.Transparent, ToolTip = target.Place };
-            AutomationProperties.SetName(item, target.Name);
-            item.Click += (_, _) => { current = target.Key; Show(); };
-            list.Children.Add(item);
-        }
-        if (targets.All(x => x.Folder == null)) list.Children.Add(BoardParts.Words("添加项目后，可以在这里写项目 rule", 12.5, BoardParts.Quiet, margin: new Thickness(10, 14, 6, 0)));
-        var chosen = Chosen;
-        title.Text = chosen.Folder == null ? chosen.Name : chosen.Name + " 的项目 rule";
-        about.Text = chosen.About;
-        place.Text = chosen.Place;
-        place.ToolTip = chosen.Place;
-        string problem = "";
-        if (!open.ContainsKey(current))
-        {
-            try { string text = Load(chosen); open[current] = (text, text); }
-            catch (SetupException error) { problem = error.Message; }
-        }
-        showing = true;
-        editor.MaxLength = chosen.Folder == null ? RuleBook.Limit : 0;
-        editor.IsEnabled = problem.Length == 0;
-        editor.Text = open.TryGetValue(current, out var x) ? x.Text : "";
-        showing = false;
-        Tell(problem);
-        Mark();
-    }
-
-    private void Tell(string problem) => note.Text = problem.Length > 0 ? problem : (TerminalLink.RulesLeft ? "服务器上的会话入口较旧，rule 还没有生效，请先更新会话入口。\n" : "") +
-        "新对话会同时带上总 rule、账号 rule 和所在项目的 rule。已有的对话沿用开始时的内容，压缩上下文后才会换成新的。不要在这里写密码。";
-
-    private void Mark()
-    {
-        bool changed = open.TryGetValue(current, out var x) && x.Saved != x.Text;
-        save.IsEnabled = undo.IsEnabled = changed;
-        foreach (var item in list.Children.OfType<Button>())
-            ((TextBlock)item.Content).Text = targets.First(t => t.Key == (string)item.Tag).Name + (open.TryGetValue((string)item.Tag, out var y) && y.Saved != y.Text ? "  · 未保存" : "");
-    }
-
-    internal void Save()
-    {
-        var target = Chosen;
-        if (!open.TryGetValue(current, out var x)) return;
-        try
-        {
-            if (Load(target) != x.Saved && !Floating.Ask(Window.GetWindow(this), "这份 rule 在别处改过。用这里的内容覆盖吗？", "内容有变化", "覆盖")) return;
-            if (target.Folder == null) RuleBook.Write(target.Key, x.Text);
-            else RuleBook.WriteProject(target.Place, x.Text);
-            open[current] = (x.Text, x.Text);
-            Mark();
-            Tell("");
-            if (target.Folder != null && System.Text.Encoding.UTF8.GetByteCount(x.Text) > RuleBook.FileLimit)
-                Tell("已保存。但这个文件太长，新对话只会带上文件位置，由 Claude 自己去读。");
-        }
-        catch (SetupException error) { Tell(error.Message); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Tell("没有保存，请检查磁盘和权限。"); }
-    }
-
-#if DEBUG
-    internal void Check(string folder)
-    {
-        static void Require(bool good, string name) { if (!good) throw new InvalidOperationException("rule page " + name); }
-        string before = RuleBook.Root, project = Path.Combine(folder, "rule-page");
-        RuleBook.Root = Path.Combine(folder, "rules-page");
-        Directory.CreateDirectory(project);
-        try
-        {
-            Refresh("account", "合成账号", [(project, "合成项目")]);
-            Require(targets.Count == 3 && !save.IsEnabled && editor.Text == "", "start");
-            editor.Text = "甲\r\n乙";
-            Require(save.IsEnabled && RuleBook.Read(RuleBook.Everything) == "", "not saved yet");
-            list.Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(editor.Text == "" && title.Text.StartsWith("合成项目"), "project shown");
-            editor.Text = "项目内容";
-            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(File.ReadAllText(Path.Combine(project, "CLAUDE.md")) == "项目内容" && !save.IsEnabled, "project saved");
-            list.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(editor.Text == "甲\r\n乙" && save.IsEnabled, "typed text stays");
-            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(RuleBook.Read(RuleBook.Everything) == "甲\r\n乙", "saved");
-        }
-        finally { RuleBook.Root = before; open.Clear(); current = RuleBook.Everything; }
-    }
-#endif
-}
-
 internal sealed record Skill(string Name, string About, string Source, bool Manual)
 {
     internal static Skill[] Parse(string line)
@@ -256,7 +100,7 @@ internal sealed class SkillBoard : DockPanel
         {
             var found = await read();
             skills = found ?? [];
-            state = found == null ? "服务器上的会话入口较旧，更新会话入口后才能查看。" : found.Length == 0 ? "这个账号还没有安装 skill。官方自带的命令可以在输入框打 / 查看。" : "";
+            state = found == null ? "服务器上的程序正在更新，请稍后点“刷新”。" : found.Length == 0 ? "这个账号还没有安装 skill。官方自带的命令可以在输入框打 / 查看。" : "";
         }
         catch (SetupException error) { state = error.Message; }
         catch { state = "没有连上服务器，请稍后点“刷新”。"; }
@@ -298,7 +142,7 @@ internal sealed class SkillBoard : DockPanel
         string used = "";
         var board = new SkillBoard(x => used = x, () => { });
         await board.Load(() => Task.FromResult<Skill[]?>(null));
-        Require(board.rows.Children.Count == 1 && board.state.Contains("更新会话入口"), "older entry");
+        Require(board.rows.Children.Count == 1 && board.state.Contains("正在更新"), "older entry");
         await board.Load(() => throw new IOException());
         Require(board.state.Contains("没有连上"), "offline");
         var found = Skill.Parse("""{"k":"skills","items":[{"name":"tidy","about":"合成说明","source":"个人","manual":true},{"name":"kit:deploy","about":"","source":"插件"},{"name":"bad name;x","about":"","source":""}]}""");
@@ -323,9 +167,9 @@ public partial class MainWindow
         Board.Visibility = BoardOpen ? Visibility.Visible : Visibility.Collapsed;
         if (RuleTab.IsChecked == true)
         {
-            bool fresh = Board.Child != rulePage || rulePage == null;
-            Board.Child = rulePage ??= new RuleBoard();
-            if (fresh) rulePage.Refresh(SessionDesk.AccountKey, $"{DayUser.Text}@{DayHost.Text}", SessionDesk.Projects);
+            if (rulePage != null && Board.Child == rulePage) return;
+            Board.Child = rulePage ??= new RuleBoard(AskRule);
+            _ = rulePage.Refresh($"{DayUser.Text}@{DayHost.Text}:{DayPort.Text}", SessionDesk.Projects);
         }
         else if (SkillTab.IsChecked == true)
         {
@@ -334,6 +178,12 @@ public partial class MainWindow
             LoadSkills();
         }
         else Board.Child = null;
+    }
+
+    private async Task<RuleFile?> AskRule(string key, string? text, string before)
+    {
+        using var identity = TerminalKey(false);
+        return await Task.Run(() => RuleFile.Ask(identity, KnownHosts, key, text, before));
     }
 
     private void LoadSkills() => _ = skillPage!.Load(async () =>
@@ -354,12 +204,16 @@ public partial class MainWindow
     }
 
     // The conversation's name and buttons share the window's own top row instead of a second one below it.
-    private void ShowHead()
+    private void ShowHead() => ShowHead(DailyTab.IsChecked == true ? ShownPane?.Head : null, ActualWidth);
+
+    internal void ShowHead(DockPanel? head, double width)
     {
-        var head = DailyTab.IsChecked == true ? ShownPane?.Head : null;
         if (HeadHost.Child != head) HeadHost.Child = head;
-        bool wide = ActualWidth >= 1100;
+        // A wide list leaves less for the name, so the program's own name gives way first.
+        bool wide = width - SessionDesk.ActualWidth >= 880;
         BrandName.Visibility = head == null || wide ? Visibility.Visible : Visibility.Collapsed;
+        // "Workstation, read only" says nothing in a conversation. Trouble with the connection still shows.
+        StatusName.Visibility = head != null && StatusName.Text.StartsWith("工作机") ? Visibility.Collapsed : Visibility.Visible;
         // Lines the name up with the conversation below.
         Brand.Width = head != null && wide ? SessionDesk.ActualWidth + 60 - 16 : double.NaN;
     }

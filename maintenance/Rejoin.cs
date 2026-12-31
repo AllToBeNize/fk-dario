@@ -23,7 +23,11 @@ public partial class MainWindow
                 if (joinSoon)
                 {
                     joinSoon = false;
-                    if (await AskRunning(stop)) wait = 3;
+                    if (await AskRunning(stop))
+                    {
+                        wait = 3;
+                        if (ChatLink.Stale) RefreshServer();
+                    }
                     else
                     {
                         joinSoon = true;

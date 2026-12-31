@@ -160,7 +160,7 @@ public sealed class ServerStatus : StackPanel
         Arrange(false);
         ShowDetails();
         card.Text = "约每几秒更新一次。\n延迟是本机到服务器的 ping，服务器不回应时显示“—”。" +
-            (offered ? "\n核数和内存、磁盘的具体数值需要先更新服务器上的会话入口。点击“点击启用”开始，会先请你确认。" : "") +
+            (offered ? "\n核数和内存、磁盘的具体数值需要先更新服务器上的程序，通常会自动完成，也可以点“点击启用”。" : "") +
             (size?.Cores is { } count ? $"\nCPU：{count} 核" + (size.Cpu is { } name ? $"，{name}" : "") : "") +
             (ramSize.Text.Length > 0 ? $"\n内存：已用/总量 {ramSize.Text}" : "") + (diskSize.Text.Length > 0 ? $"\n磁盘：已用/总量 {diskSize.Text}" : "") + (Problem.Length == 0 ? "" : "\n服务器监控未连接：" + Problem);
         AutomationProperties.SetHelpText(cpuBar, Problem);

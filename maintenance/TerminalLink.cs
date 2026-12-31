@@ -59,9 +59,6 @@ internal sealed class TerminalLink
     // Another window took it over.
     internal bool Taken { get; private set; }
 
-    // The server entry was too old to take the rules along the last time.
-    internal static bool RulesLeft { get; private set; }
-
     internal bool Stop() => Lasting && input.Writer.TryWrite("{\"stop\":true}");
 
     // Null when the server entry does not know this command yet. Nothing has been started in that case.
@@ -137,7 +134,7 @@ internal sealed class TerminalLink
     // Deletes the records of one conversation on the server. Returns only when the server confirmed it.
     internal static async Task Erase(ToolIdentity identity, string known, Guid id)
     {
-        const string old = "服务器上的会话入口还是旧版，不能删除对话。请先点“更新会话入口”。";
+        const string old = "服务器上的程序还是旧版，不能删除对话。请等自动更新完成后再试。";
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         using var auth = new PrivateKeyAuthenticationMethod(identity.User, identity.Signer());
         using var ssh = Client(identity, auth);
@@ -163,14 +160,13 @@ internal sealed class TerminalLink
         using var auth = new PrivateKeyAuthenticationMethod(identity.User, identity.Signer());
         using var ssh = Client(identity, auth);
         await Open(ssh, identity, known, ct, stop);
-        // Rules need the newest entry. An older one still opens the conversation, without them.
-        bool ruled = JsonNode.Parse(request) is JsonObject { } whole && whole.ContainsKey("rules");
-        var line = ruled ? await Begin(ssh, "justcode-terminal-v3", request, true, ct) : null;
+        // The project's CLAUDE.md needs the newest entry. An older one still opens the conversation, without it.
+        bool ruled = JsonNode.Parse(request) is JsonObject { } whole && whole.ContainsKey("rule");
+        var line = ruled ? await Begin(ssh, "justcode-terminal-v4", request, true, ct) : null;
         if (ruled)
         {
-            RulesLeft = line == null;
             var plain = JsonNode.Parse(request)!.AsObject();
-            plain.Remove("rules");
+            plain.Remove("rule");
             request = plain.ToJsonString();
         }
         line ??= await Begin(ssh, "justcode-terminal-v2", request, true, ct);

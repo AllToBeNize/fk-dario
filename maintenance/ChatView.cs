@@ -12,7 +12,9 @@ namespace JustCode;
 // Follows the official transcript of the open conversation over the terminal's own SSH connection. Read-only.
 internal static class ChatLink
 {
-    internal const int Version = 7;
+    internal const int Version = 8;
+    // The server's programs are older than this client. They are updated without asking; Manual only after that failed.
+    internal static bool Stale, Manual;
 
     internal static bool Outdated(string line)
     {
@@ -29,14 +31,17 @@ internal static class ChatLink
         using var auth = new PrivateKeyAuthenticationMethod(identity.User, identity.Signer());
         using var ssh = TerminalLink.Client(identity, auth);
         await TerminalLink.Open(ssh, identity, known, limit.Token, stop);
-        return await Follow(ssh, JsonSerializer.Serialize(new { project = identity.Project, load = true }), lines =>
+        bool offered = await Follow(ssh, JsonSerializer.Serialize(new { project = identity.Project, load = true }), lines =>
         {
             using var item = JsonDocument.Parse(lines[^1]);
+            Stale = !(item.RootElement.TryGetProperty("v", out var version) && version.TryGetInt32(out int number) && number >= Version);
             int? Read(string name) => item.RootElement.TryGetProperty(name, out var value) ? value.TryGetInt32Safe() : null;
             show(Read("cpu"), Read("memory"), Read("disk"), ServerSize.Parse(item.RootElement),
                 item.RootElement.TryGetProperty("running", out var running) && running.ValueKind == JsonValueKind.Array
                     ? running.EnumerateArray().Select(x => Guid.TryParse(x.GetString(), out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).ToArray() : null);
         }, stop);
+        if (!offered) Stale = true;
+        return offered;
     }
 
     // Returns false when the server entry does not offer the view.
@@ -85,8 +90,8 @@ internal sealed partial class TerminalPane
 {
     private readonly Button upgrade = new()
     {
-        Content = "更新会话入口", Visibility = Visibility.Collapsed, FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4),
-        ToolTip = "服务器上的会话入口比客户端旧，更新后才有完整功能"
+        Content = "更新服务器", Visibility = Visibility.Collapsed, FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4),
+        ToolTip = "把服务器上 JustCode 自己的程序更新到和客户端一致。\n点一下就开始，原文件会备份，不影响正在运行的对话和 Claude 登录。"
     };
     private TaskCompletionSource? chatRetry;
     internal event Action<TerminalPane>? Upgrade;
@@ -119,7 +124,7 @@ internal sealed partial class TerminalPane
                 if (ct.IsCancellationRequested) return;
                 if (offered) { await Task.Delay(3000, ct); continue; }
                 chatRetry = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                Dispatcher.Invoke(() => { upgrade.Visibility = Visibility.Visible; HasHistory = false; StopOpening(); });
+                Dispatcher.Invoke(() => { ReportOld(true); HasHistory = false; StopOpening(); });
                 await chatRetry.Task.WaitAsync(ct);
             }
         }
@@ -132,9 +137,17 @@ internal sealed partial class TerminalPane
         Keep(items, fresh);
         HasHistory = true;
         if (items.FirstOrDefault(x => x.Length < 64 && x.Contains("\"live\"")) is { } live)
-            upgrade.Visibility = ChatLink.Outdated(live) ? Visibility.Visible : Visibility.Collapsed;
+            ReportOld(ChatLink.Outdated(live));
         foreach (string line in items.Where(x => x.StartsWith("{\"k\": \"ask"))) ReadQuestions(line);
         view.CoreWebView2.PostWebMessageAsJson("{\"chat\":[" + (fresh ? "{\"k\":\"reset\"}," : "") + string.Join(',', items) + "]}");
+    }
+
+    internal event Action? Behind;
+
+    internal void ReportOld(bool old)
+    {
+        upgrade.Visibility = old && ChatLink.Manual ? Visibility.Visible : Visibility.Collapsed;
+        if (old && !ChatLink.Manual) Behind?.Invoke();
     }
 
     internal void RetryChat()
