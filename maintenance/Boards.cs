@@ -203,20 +203,8 @@ public partial class MainWindow
         }
     }
 
-    // The conversation's name and buttons share the window's own top row instead of a second one below it.
-    private void ShowHead() => ShowHead(DailyTab.IsChecked == true ? ShownPane?.Head : null, ActualWidth);
-
-    internal void ShowHead(DockPanel? head, double width)
-    {
-        if (HeadHost.Child != head) HeadHost.Child = head;
-        // A wide list leaves less for the name, so the program's own name gives way first.
-        bool wide = width - SessionDesk.ActualWidth >= 880;
-        BrandName.Visibility = head == null || wide ? Visibility.Visible : Visibility.Collapsed;
-        // "Workstation, read only" says nothing in a conversation. Trouble with the connection still shows.
-        StatusName.Visibility = head != null && StatusName.Text.StartsWith("工作机") ? Visibility.Collapsed : Visibility.Visible;
-        // Lines the name up with the conversation below.
-        Brand.Width = head != null && wide ? SessionDesk.ActualWidth + 60 - 16 : double.NaN;
-    }
+    // "Workstation, read only" says nothing in a conversation. Trouble with the connection still shows.
+    private void ShowState() => StatusName.Visibility = DailyTab.IsChecked == true && StatusName.Text.StartsWith("工作机") ? Visibility.Collapsed : Visibility.Visible;
 }
 
 internal sealed partial class TerminalPane

@@ -22,8 +22,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SessionDesk.OpenSession = resume => _ = StartSessionAsync(resume);
-        ((FrameworkElement)Content).SizeChanged += (_, e) => { Vitals.ShowCapacities(e.NewSize.Width >= 1010); ShowHead(); };
-        SessionDesk.SizeChanged += (_, _) => ShowHead();
+        ((FrameworkElement)Content).SizeChanged += (_, e) => Vitals.ShowCapacities(e.NewSize.Width >= 1010);
         Title = $"JustCode  ·  {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         BuildList();
         RefreshLogin();

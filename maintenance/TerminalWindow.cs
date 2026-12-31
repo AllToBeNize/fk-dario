@@ -569,16 +569,19 @@ internal sealed partial class TerminalPane : UserControl
         Background = Theme.Of(24, 26, 25);
         var panel = new DockPanel();
         review.Click += (_, e) => Review?.Invoke(this, e);
-        foreach (var button in new[] { review, upgrade, swap })
+        foreach (var button in new[] { review, upgrade })
         {
             DockPanel.SetDock(button, Dock.Right);
             button.VerticalAlignment = VerticalAlignment.Center;
-            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
             Head.Children.Add(button);
         }
         upgrade.Click += (_, _) => Upgrade?.Invoke(this);
         swap.Click += (_, _) => view.CoreWebView2?.PostWebMessageAsJson("{\"swap\":true}");
         Head.Children.Add(status);
+        // Inside the conversation, in line with its text and the composer.
+        var top = new Border { MaxWidth = 800, MinHeight = 28, Margin = new Thickness(26, 10, 26, 6), Child = Head };
+        DockPanel.SetDock(top, Dock.Top);
+        panel.Children.Add(top);
         input.TextChanged += (_, _) =>
         {
             placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -625,6 +628,9 @@ internal sealed partial class TerminalPane : UserControl
         tray.Children.Add(send);
         tray.Children.Add(effortBox);
         tray.Children.Add(modelBox);
+        DockPanel.SetDock(swap, Dock.Right);
+        swap.SetResourceReference(StyleProperty, "RoundButton");
+        tray.Children.Add(swap);
         inputStack.Children.Add(tray);
         var composer = new Border
         {

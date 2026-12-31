@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -217,12 +218,20 @@ internal sealed partial class TerminalPane
     }
 
     // Lives in the title row, so it never covers the conversation.
-    private readonly Button swap = new() { Visibility = Visibility.Collapsed, FontSize = 12.5, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4), ToolTip = "在对话界面和官方终端之间切换" };
+    private readonly Button swap = new()
+    {
+        Content = ">_", Visibility = Visibility.Collapsed, Background = Brushes.Transparent, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, FontWeight = FontWeights.SemiBold,
+        Width = 32, Height = 32, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0)
+    };
 
     private void ShowView(string? shown)
     {
         swap.Visibility = string.IsNullOrEmpty(shown) ? Visibility.Collapsed : Visibility.Visible;
-        swap.Content = shown == "chat" ? "终端" : "返回对话";
+        bool terminal = shown != "chat";
+        swap.Background = terminal ? Theme.Of(54, 58, 56) : Brushes.Transparent;
+        swap.Foreground = terminal ? Accent : Theme.Of(195, 201, 198);
+        swap.ToolTip = terminal ? "返回对话" : "切换到官方终端";
+        System.Windows.Automation.AutomationProperties.SetName(swap, (string)swap.ToolTip);
     }
 }
 

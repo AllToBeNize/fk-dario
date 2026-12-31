@@ -508,6 +508,8 @@ public partial class MainWindow
         Render("sessions", 1120, 805);
         void Header(int width)
         {
+            StatusName.Visibility = Visibility.Visible;
+            root.UpdateLayout();
             var area = Vitals.TransformToAncestor(root).TransformBounds(new Rect(Vitals.RenderSize));
             var state = StatusName.TransformToAncestor(root).TransformBounds(new Rect(StatusName.RenderSize));
             double right = 0;
@@ -519,29 +521,25 @@ public partial class MainWindow
             }
             if (area.Left < 150 || right > state.Left || area.Height > 46) throw new InvalidOperationException($"header {width}: {area} {state}");
         }
-        // The conversation's name stays one readable line beside every button.
+        // The conversation's name is one readable line at the top of the conversation itself.
         void Head(int width)
         {
             var pane = new TerminalPane(null, "", "", false);
             var name = pane.Head.Children.OfType<TextBlock>().Single();
-            name.Text = "合成的很长的会话名称 合成的很长的会话名称";
-            foreach (var button in pane.Head.Children.OfType<Button>().Skip(width < 1000 ? 2 : 1)) (button.Content, button.Visibility) = (button.Content ?? "终端", Visibility.Visible);
-            ShowHead(pane.Head, width);
-            root.UpdateLayout();
-            var line = name.TransformToAncestor(root).TransformBounds(new Rect(name.RenderSize));
-            var next = Vitals.TransformToAncestor(root).TransformBounds(new Rect(Vitals.RenderSize));
-            var all = pane.Head.TransformToAncestor(root).TransformBounds(new Rect(pane.Head.RenderSize));
-            Console.Error.WriteLine($"head {width}: name {line} vitals {next}");
-            if (line.Height > 26 || line.Width < 110 || all.Right > next.Left || all.Bottom > 60) throw new InvalidOperationException($"head {width}: {line} {all} {next}");
-            ShowHead(null, width);
-            root.UpdateLayout();
+            var buttons = pane.Head.Children.OfType<Button>().ToList();
+            name.Text = "合成的很长的会话名称 合成的很长的会话名称 合成的很长的会话名称";
+            foreach (var button in buttons) button.Visibility = Visibility.Visible;
+            pane.Measure(new Size(width, 500));
+            pane.Arrange(new Rect(0, 0, width, 500));
+            var line = name.TransformToAncestor(pane).TransformBounds(new Rect(name.RenderSize));
+            if (buttons.Count != 2 || line.Height > 26 || line.Width < 110 || line.Bottom > 50) throw new InvalidOperationException($"head {width}: {line}");
             pane.DisposeView();
         }
         Header(1120);
-        Head(1120);
+        Head(830);
         Render("sessionsNarrow", 810, 555);
         Header(810);
-        Head(810);
+        Head(480);
         using (var sizes = System.Text.Json.JsonDocument.Parse("""{"size":{"cores":2,"model":"Synthetic CPU","memory":[1097728,3984588],"disk":[6710886,39531315]}}"""))
             Vitals.DisplayShares(3, 27, 17, "52 ms", false, ServerSize.Parse(sizes.RootElement));
         string vitals = System.Windows.Automation.AutomationProperties.GetName(Vitals);

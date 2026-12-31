@@ -37,7 +37,7 @@ public partial class MainWindow
     {
         StatusName.Text = state;
         StatusName.Foreground = color;
-        if (IsInitialized) ShowHead();
+        if (IsInitialized) ShowState();
     }
 
     private void RegionModeChanged(object sender, RoutedEventArgs e)
@@ -167,7 +167,7 @@ public partial class MainWindow
         TerminalHost.Visibility = terminalVisible ? Visibility.Visible : Visibility.Hidden;
         Body.Visibility = terminalVisible || BoardOpen ? Visibility.Collapsed : Visibility.Visible;
         ShowBoard();
-        ShowHead();
+        ShowState();
         if (terminalVisible) Dispatcher.BeginInvoke(new Action(() => ShownPane?.FocusComposer()));
         ConnectPage.Visibility = !daily && !connected ? Visibility.Visible : Visibility.Collapsed;
         ConfigurePage.Visibility = !daily && connected ? Visibility.Visible : Visibility.Collapsed;
