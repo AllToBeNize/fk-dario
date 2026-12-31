@@ -185,7 +185,7 @@ public partial class SessionPanel : UserControl
         Show(WeekText, WeekRing, info.Week);
         static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
             $"{name}：已用 {used:0.#}%" + (left == null ? "" : $"，约 {left}后重置");
-        limitsCard.Text = Line("时段（每 5 小时）", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
+        limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +
             $"\n更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准";
     }
 

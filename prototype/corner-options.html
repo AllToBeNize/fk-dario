@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JustCode 左下角方案</title>
+<style>
+:root{--bar:#1b1d1c;--side:#1f2120;--card:#2a2d2c;--line:#343837;--edge:#454a48;--text:#eceeed;--soft:#c3c9c6;--muted:#969d99;--track:#3c413f;--accent:#8fbbff;--warn:#f0a35e}
+*{box-sizing:border-box}
+body{margin:0;background:#101211;color:var(--text);font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;padding:22px}
+h1{font-size:19px;margin:0 0 4px}header{max-width:1010px;margin:0 auto 20px}header p{margin:0 0 12px;color:var(--soft)}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#busy{padding:6px 14px;border:1px solid var(--edge);border-radius:9px;background:var(--card)}#busy[aria-pressed=true]{color:var(--warn);border-color:var(--warn)}
+main{display:flex;flex-wrap:wrap;gap:26px 40px;justify-content:center}
+section{width:310px}h2{font-size:15px;margin:0}section>p{margin:2px 0 10px;color:var(--soft);font-size:13px;min-height:62px}
+.win{width:285px;height:470px;display:flex;border:1px solid var(--line);border-radius:10px}
+.rail{width:60px;background:var(--bar);border-right:1px solid var(--line);border-radius:10px 0 0 10px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:9px;gap:4px;color:#b1b9b5}
+.rail i{width:44px;height:44px;display:grid;place-items:center}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.side{flex:1;background:var(--side);border-radius:0 10px 10px 0;padding:14px 10px 8px;display:flex;flex-direction:column;min-width:0}
+.side b{padding:3px 9px;font-size:14.5px}.row{padding:5px 9px;border-radius:8px;display:flex;justify-content:space-between}.row small{color:var(--muted);font-size:12px}.sel{background:#363a38;padding-left:30px}
+.end{margin-top:auto;position:relative}
+.hit{display:block;border-radius:9px}.hit:hover{background:#2b2e2d}
+.n{color:var(--muted);font-size:12px}.v{font-size:12px;color:var(--text);font-variant-numeric:tabular-nums}.hot{color:var(--warn)!important}
+.bar{display:block;height:3px;border-radius:2px;background:var(--track);overflow:hidden}.bar:before{content:"";display:block;height:100%;border-radius:2px;width:var(--v);background:var(--c)}
+.ring{transform:rotate(-90deg)}.ring .t{stroke:var(--track)}
+.tip{display:none;position:absolute;z-index:5;left:0;bottom:calc(100% + 8px);width:232px;background:#2a2d2c;border:1px solid #565d5a;border-radius:12px;padding:13px 15px 11px;box-shadow:0 8px 22px #0008;font-size:13px;line-height:1.5;cursor:default}
+:hover>.tip,:focus-visible>.tip{display:block}
+.tip .l{display:flex;justify-content:space-between;margin-bottom:6px}.tip .bar{height:4px}.tip .r{display:block;color:var(--muted);font-size:12px;margin:5px 0 13px}.tip .f{display:block;color:var(--muted);font-size:11.5px;border-top:1px solid var(--line);padding-top:8px}
+/* A */
+.gauge{position:relative;width:44px;height:44px;display:grid;place-items:center;border-radius:9px}.gauge .num{position:absolute;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.gauge .tip{left:0}
+/* B */
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:9px 9px 10px}.pair span span{display:flex;justify-content:space-between;margin-bottom:5px}
+.lineTop{border-top:1px solid var(--line);margin:0 -10px;padding:5px 10px 0}
+/* C */
+.duo{display:flex;align-items:center;gap:12px;padding:8px 9px}.duo>span{flex:1;display:grid;gap:1px}.duo>span>span{display:flex;justify-content:space-between}
+.k{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:7px;vertical-align:1px}
+</style>
+<header><h1>左下角：5 小时和本周用量</h1><p>鼠标移到用量上看悬浮卡片。三个方案的卡片相同，不同的是平时的样子。</p><button id="busy" aria-pressed="false">看看快用完时的样子</button></header>
+<main id="main"></main>
+<script>
+let busy=false;
+const names={a:["A 收进图标栏（推荐）","侧栏底部完全空出来，全部留给对话。图标栏多一个圆环，外圈是 5 小时，内圈是本周，中间的数字是 5 小时用量。"],
+ b:["B 底部细条","一条分隔线，下面左右各一半，名称和数字分列两端，细条在下方对齐。看得最清楚，占一行多。"],
+ c:["C 双圈加两行字","一个双圈配两行小字，颜色对应内外圈。左边整齐，但比现在高一些。"]};
+const gear='<i title="主题和字体"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 22A10 10 0 1 1 22 12c0 2.500-2 4-4.500 4H15a2 2 0 0 0-1.500 3.300c.6.700.2 2.700-1.500 2.700zM7 12.500h.1M9 7.500h.1M15 7.500h.1"/></svg></i><i title="设置"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100"/></svg></i>';
+function draw(){
+ const f=busy?86:28,w=busy?71:11,fr=busy?"41 分钟后重置":"2 小时 23 分钟后重置",c1=f>=80?"var(--warn)":"var(--accent)",c2=w>=80?"var(--warn)":"#6f8fbd";
+ const bar=(v,c)=>`<span class="bar" style="--v:${v}%;--c:${c}"></span>`,hot=v=>v>=80?" hot":"";
+ const two=s=>`<svg class="ring" width="${s}" height="${s}" viewBox="0 0 36 36" stroke-width="2.800"><circle class="t" cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="${f} 100" style="stroke:${c1}"/><circle class="t" cx="18" cy="18" r="11.800"/><circle cx="18" cy="18" r="11.800" pathLength="100" stroke-dasharray="${w} 100" style="stroke:${c2}"/></svg>`;
+ const tip=`<span class="tip"><span class="l"><span>5 小时</span><span class="${hot(f)}">${f}%</span></span>${bar(f,c1)}<span class="r">${fr}</span><span class="l"><span>本周</span><span class="${hot(w)}">${w}%</span></span>${bar(w,c2)}<span class="r">1 天 8 小时后重置</span><span class="f">以官方 /usage 为准</span></span>`;
+ const kinds={a:"",
+  b:`<div class="end lineTop"><button class="hit pair"><span><span><span class="n">5 小时</span><span class="v${hot(f)}">${f}%</span></span>${bar(f,c1)}</span><span><span><span class="n">本周</span><span class="v${hot(w)}">${w}%</span></span>${bar(w,c2)}</span>${tip}</button></div>`,
+  c:`<div class="end"><button class="hit duo" style="width:100%">${two(34)}<span><span><span class="n"><i class="k" style="background:${c1}"></i>5 小时</span><span class="v${hot(f)}">${f}%</span></span><span><span class="n"><i class="k" style="background:${c2}"></i>本周</span><span class="v${hot(w)}">${w}%</span></span></span>${tip}</button></div>`};
+ const inRail=`<button class="hit gauge" aria-label="5 小时已用 ${f}%，本周已用 ${w}%">${two(36)}<span class="num${hot(f)}">${f}</span>${tip}</button>`;
+ document.getElementById("main").innerHTML=Object.keys(names).map(k=>`<section><h2>${names[k][0]}</h2><p>${names[k][1]}</p><div class="win"><div class="rail">${k=="a"?inRail:""}${gear}</div><div class="side"><b>项目</b><div class="row">示例项目</div><div class="row sel">改一下界面<small>1 分钟</small></div><b style="margin-top:10px">最近对话</b><div class="row" style="padding-left:30px">整理文档<small>昨天</small></div>${kinds[k]}</div></div></section>`).join("");
+}
+document.getElementById("busy").onclick=e=>{busy=!busy;e.target.setAttribute("aria-pressed",busy);draw()};
+draw();
+</script>
+</html>

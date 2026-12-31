@@ -133,7 +133,7 @@
             </Button.Template>
             <StackPanel Orientation="Horizontal">
                 <Border x:Name="FiveHost"/>
-                <TextBlock Text="时段" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
+                <TextBlock Text="5 小时" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
                 <TextBlock x:Name="FiveText" Text="—" FontSize="12" MinWidth="28" Margin="0,0,12,0"/>
                 <Border x:Name="WeekHost"/>
                 <TextBlock Text="本周" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
