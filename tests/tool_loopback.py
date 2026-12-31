@@ -101,8 +101,15 @@ class Fixture(paramiko.ServerInterface):
             rpc("initialize", 1, protocolVersion="2025-11-25")
             rpc("notifications/initialized")
             tools = rpc("tools/list", 2)["result"]["tools"]
-            assert [item["name"] for item in tools] == ["request_text", "read_text", "edit_text", "create_text", "run_command", "glob", "grep", "view_image"]
+            assert [item["name"] for item in tools] == ["request_text", "read_text", "edit_text", "create_text", "run_command", "glob", "grep", "view_image", "read_rule", "edit_rule"]
             assert "error" in rpc("tools/call", 3, name="write_server", arguments={})
+            # Only a project may be named, and reading takes no text.
+            for number, (tool, wrong) in enumerate((("read_rule", {"new_text": "x"}), ("edit_rule", {}), ("edit_rule", {"new_text": "x", "path": "/etc/passwd"}),
+                                                    ("edit_rule", {"new_text": 5}), ("read_rule", {"project": ""}),
+                                                    ("edit_rule", {"new_text": "x", "layer": "server"}), ("edit_rule", {"new_text": "x", "layer": "account", "project": "a"})), 20):
+                assert "error" in rpc("tools/call", number, name=tool, arguments=wrong)
+            # This test client offers no rules, so nothing is claimed to be saved.
+            assert rpc("tools/call", 30, name="edit_rule", arguments={"new_text": "x"})["result"]["isError"]
             ok = rpc("tools/call", 4, name="read_text", arguments={"path":"docs/sample.md","first":1,"count":2})
             assert ok["result"]["content"][0]["text"] == "fixture sample"
             assert rpc("tools/call", 5, name="request_text", arguments={})["result"]["isError"]

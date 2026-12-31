@@ -166,6 +166,7 @@ public partial class MainWindow
     private async Task CheckBoards()
     {
         await RuleBoard.Check();
+        await RuleTool.Check();
         await SkillBoard.Check();
         // The page itself, without a server behind it.
         rulePage = new RuleBoard((_, _, _) => Task.FromResult<RuleFile?>(null));

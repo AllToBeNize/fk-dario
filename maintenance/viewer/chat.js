@@ -84,10 +84,10 @@ function changedLines(before,after){
   return {removed:a.slice(start,a.length-end),added:b.slice(start,b.length-end)};
 }
 const TOOLS={read_text:'读取',Read:'读取',glob:'查找文件',Glob:'查找文件',grep:'搜索',Grep:'搜索',edit_text:'编辑',Edit:'编辑',create_text:'新建',Write:'新建',
-  run_command:'运行',Bash:'运行',view_image:'查看图片',request_text:'请求选择文件',WebSearch:'搜索网页',WebFetch:'打开网页',Task:'子任务',Agent:'子任务',ToolSearch:'加载工具',AskUserQuestion:'提问'};
+  run_command:'运行',Bash:'运行',view_image:'查看图片',read_rule:'查看 rule',edit_rule:'修改 rule',request_text:'请求选择文件',WebSearch:'搜索网页',WebFetch:'打开网页',Task:'子任务',Agent:'子任务',ToolSearch:'加载工具',AskUserQuestion:'提问'};
 function toolInfo(item){
   const name=item.name.replace(/^mcp__.+?__/,''),input=item.input&&typeof item.input==='object'?item.input:{};
-  const path=input.path??input.file_path,value=input.command??input.pattern??path??input.query??input.url??input.description??
+  const path=input.path??input.file_path,value=input.command??input.pattern??path??input.query??input.url??input.description??input.new_text??input.project??
     (Array.isArray(input.questions)?input.questions.map(q=>q?.question).join(' / '):'');
   const change=typeof path!=='string'?null:name==='edit_text'||name==='Edit'?changedLines(input.old_text??input.old_string,input.new_text??input.new_string):
     name==='create_text'||name==='Write'?changedLines('',input.text??input.content):null;

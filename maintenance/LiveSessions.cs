@@ -108,7 +108,8 @@ public partial class MainWindow
                 (request, ct) => Dispatcher.InvokeAsync(() => RequestGlob(lease, request, ct)).Task.Unwrap(),
                 (request, ct) => Dispatcher.InvokeAsync(() => RequestGrep(lease, request, ct)).Task.Unwrap(),
                 (request, ct) => Dispatcher.InvokeAsync(() => RequestImage(lease, request, ct, pane())).Task, host,
-                conversation == Guid.Empty ? null : id.SessionFor(conversation));
+                conversation == Guid.Empty ? null : id.SessionFor(conversation),
+                (request, ct) => Dispatcher.InvokeAsync(() => RequestRule(lease, request, ct, folder())).Task.Unwrap());
             await Task.Run(() => link.Run(lease.Token));
         }
         catch (SetupException ex) { result = ex.Message; }
