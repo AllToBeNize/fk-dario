@@ -18,7 +18,8 @@ internal sealed class HoverCard
     };
     private readonly Popup popup;
 
-    internal HoverCard(FrameworkElement target, PlacementMode placement)
+    // With a body of its own, the text only serves screen readers.
+    internal HoverCard(FrameworkElement target, PlacementMode placement, UIElement? body = null)
     {
         this.target = target;
         popup = new Popup
@@ -28,7 +29,7 @@ internal sealed class HoverCard
             Child = new Border
             {
                 Background = Theme.Of(38, 41, 40), BorderBrush = Theme.Of(86, 93, 90),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 9), Child = text
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 9), Child = body ?? text
             }
         };
         target.MouseEnter += (_, _) => popup.IsOpen = text.Text.Length > 0;

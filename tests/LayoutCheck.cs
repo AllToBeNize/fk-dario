@@ -359,13 +359,14 @@ public partial class MainWindow
         homeGallery.Refresh();
         UsageChanged(new UsageInfo(23, "2 小时 13 分钟", 85, null, 35, "71k / 200k", 1.2, 7, 40, 51));
         await Task.Delay(100);
-        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.FiveRing.Percent != 23 || SessionDesk.WeekRing.Percent != 85 || SessionDesk.Limits.ActualHeight is < 24 or > 40 ||
+        if (SessionDesk.FiveText.Text != "23%" || SessionDesk.Rings.Five != 23 || SessionDesk.Rings.Week != 85 || SessionDesk.Limits.ActualHeight is < 44 or > 60 ||
             Vitals.Visibility != Visibility.Visible || !System.Windows.Automation.AutomationProperties.GetName(Vitals).Contains("磁盘 51%"))
-            throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.WeekRing.Percent}, " +
+            throw new InvalidOperationException($"usage display: {SessionDesk.FiveText.Text}, {SessionDesk.Rings.Week}, " +
                 $"{SessionDesk.Limits.ActualHeight}, {Vitals.Visibility}, {System.Windows.Automation.AutomationProperties.GetName(Vitals)}");
-        // Everything in the narrowest list still fits on the one line.
+        // The numbers end at the right edge of the button, one exactly below the other.
         var narrow = SessionDesk.WeekText.TransformToAncestor(SessionDesk).TransformBounds(new Rect(SessionDesk.WeekText.RenderSize));
-        if (narrow.Right > SessionDesk.ActualWidth - 8 || narrow.Right > 215) throw new InvalidOperationException($"limits width {narrow} {SessionDesk.ActualWidth}");
+        var above = SessionDesk.FiveText.TransformToAncestor(SessionDesk).TransformBounds(new Rect(SessionDesk.FiveText.RenderSize));
+        if (narrow.Right > SessionDesk.ActualWidth - 8 || Math.Abs(narrow.Right - above.Right) > 1 || above.Bottom > narrow.Top + 1) throw new InvalidOperationException($"limits width {narrow} {SessionDesk.ActualWidth}");
         void Hover(RoutedEvent type) => SessionDesk.Limits.RaiseEvent(new System.Windows.Input.MouseEventArgs(
             System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = type });
         Hover(System.Windows.Input.Mouse.MouseEnterEvent);

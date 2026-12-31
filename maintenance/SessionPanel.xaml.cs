@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Data;
 using System.Windows.Input;
 
@@ -107,8 +108,8 @@ public partial class SessionPanel : UserControl
     public event Action<Guid>? Erased;
     private Guid renaming;
     private readonly HoverCard limitsCard;
-    internal ContextRing FiveRing { get; } = new(14, 2.4, "5 小时");
-    internal ContextRing WeekRing { get; } = new(14, 2.4, "本周");
+    private readonly LimitsDetails limitsBody = new();
+    internal LimitRings Rings { get; } = new();
     private void ShowLimitsCard(object sender, RoutedEventArgs e) => limitsCard.Open();
 
     private SessionShortcut? Selected => drafting ? null : book.Items.Find(x => x.Id == book.Current);
@@ -126,8 +127,9 @@ public partial class SessionPanel : UserControl
         Model.ItemsSource = SessionChoice.Models;
         Effort.ItemsSource = SessionChoice.Levels;
         Mode.ItemsSource = SessionChoice.Modes;
-        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Top) { Text = "打开对话后显示账号用量。" };
-        (FiveHost.Child, WeekHost.Child) = (FiveRing, WeekRing);
+        limitsCard = new HoverCard(Limits, System.Windows.Controls.Primitives.PlacementMode.Top, limitsBody) { Text = "打开对话后显示账号用量。" };
+        RingsHost.Child = Rings;
+        (FiveDot.Fill, WeekDot.Fill) = (LimitRings.Outer, LimitRings.Inner);
         Refresh();
     }
 
@@ -176,13 +178,16 @@ public partial class SessionPanel : UserControl
 
     internal void ShowLimits(UsageInfo info)
     {
-        static void Show(TextBlock text, ContextRing ring, double? used)
+        static void Show(TextBlock text, System.Windows.Shapes.Ellipse dot, double? used, Brush usual)
         {
             text.Text = used == null ? "—" : $"{used:F0}%";
-            ring.Set(used == null ? null : (int)Math.Round(used.Value));
+            text.Foreground = LimitRings.ColorOf(used, BoardParts.Text);
+            dot.Fill = LimitRings.ColorOf(used, usual);
         }
-        Show(FiveText, FiveRing, info.Five);
-        Show(WeekText, WeekRing, info.Week);
+        Show(FiveText, FiveDot, info.Five, LimitRings.Outer);
+        Show(WeekText, WeekDot, info.Week, LimitRings.Inner);
+        Rings.Set(info.Five, info.Week);
+        limitsBody.Show(info, $"更新于 {DateTime.Now:HH:mm:ss}，以官方 /usage 为准");
         static string Line(string name, double? used, string? left) => used == null ? $"{name}：官方暂未提供" :
             $"{name}：已用 {used:0.#}%" + (left == null ? "" : $"，约 {left}后重置");
         limitsCard.Text = Line("5 小时", info.Five, info.FiveLeft) + "\n" + Line("本周", info.Week, info.WeekLeft) +

@@ -123,7 +123,7 @@
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Face" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="9,7">
-                        <ContentPresenter HorizontalAlignment="Left"/>
+                        <ContentPresenter/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource C2B2E2D}"/></Trigger>
@@ -131,14 +131,21 @@
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Button.Template>
-            <StackPanel Orientation="Horizontal">
-                <Border x:Name="FiveHost"/>
-                <TextBlock Text="5 小时" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
-                <TextBlock x:Name="FiveText" Text="—" FontSize="12" MinWidth="28" Margin="0,0,12,0"/>
-                <Border x:Name="WeekHost"/>
-                <TextBlock Text="本周" FontSize="12" Foreground="{DynamicResource CA9AFAC}" Margin="6,0"/>
-                <TextBlock x:Name="WeekText" Text="—" FontSize="12"/>
-            </StackPanel>
+            <DockPanel>
+                <Border x:Name="RingsHost" DockPanel.Dock="Left" Margin="0,0,12,0"/>
+                <StackPanel VerticalAlignment="Center">
+                    <DockPanel>
+                        <Ellipse x:Name="FiveDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="0,0,7,0"/>
+                        <TextBlock x:Name="FiveText" DockPanel.Dock="Right" Text="—" FontSize="12"/>
+                        <TextBlock Text="5 小时" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,3,0,0">
+                        <Ellipse x:Name="WeekDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="0,0,7,0"/>
+                        <TextBlock x:Name="WeekText" DockPanel.Dock="Right" Text="—" FontSize="12"/>
+                        <TextBlock Text="本周" FontSize="12" Foreground="{DynamicResource CA9AFAC}"/>
+                    </DockPanel>
+                </StackPanel>
+            </DockPanel>
         </Button>
         <Button x:Name="AddSession" DockPanel.Dock="Top" Click="Add" Background="Transparent" HorizontalContentAlignment="Stretch"
                 Margin="0,0,0,4" AutomationProperties.Name="新对话">
