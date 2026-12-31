@@ -700,7 +700,8 @@ internal sealed partial class TerminalPane : UserControl
                     else if (data.TryGetProperty("view", out var shown)) ShowView(shown.GetString());
                     else if (data.TryGetProperty("picture", out var wanted)) SendPicture(wanted.GetString());
                     else if (data.TryGetProperty("quote", out var quoted)) QuoteText(quoted.GetString(), data.TryGetProperty("action", out var how) ? how.GetString() : null);
-                    else if (data.TryGetProperty("enlarge", out var large)) OpenPicture(large.GetString());
+                    else if (data.TryGetProperty("enlarge", out var large)) OpenPicture(large.GetString(),
+                        data.TryGetProperty("all", out var others) && others.ValueKind == JsonValueKind.Array ? [.. others.EnumerateArray().Take(200).Select(x => x.GetString()).OfType<string>()] : []);
                     else if (Asleep) return;
                     else if (data.TryGetProperty("title", out var name)) { if (CleanTitle(name.GetString()) is { } title) TitleChanged?.Invoke(title); }
                     else if (data.TryGetProperty("chosen", out var chosenOne)) AnswerDone(chosenOne.ValueKind == JsonValueKind.True);

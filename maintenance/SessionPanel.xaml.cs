@@ -35,24 +35,29 @@ internal record SessionShortcut(Guid Id, string Label, SessionChoice Choice, str
     bool? Started = null, DateTimeOffset? Used = null, QuotaShare? Share = null);
 
 // Folded holds the project folders whose conversations are hidden in the list; an empty text is the group without a project.
-internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current, List<string>? Folded = null)
+internal record SessionBook(SessionChoice Defaults, bool Native, List<SessionShortcut> Items, Guid Current, List<string>? Folded = null,
+    List<string>? Projects = null)
 {
     internal const int Limit = 500;
     internal static SessionBook Empty() => new(new(0, 0, 2), true, [], Guid.Empty);
 
     internal void Validate()
     {
-        if (!Defaults.Valid || Items.Count > Limit || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
+        if (!Defaults.Valid || Items.Count > Limit || Projects is { Count: > 2 * Limit } || Projects?.Any(x => x is not { Length: > 0 and <= 260 } || x.Any(char.IsControl)) == true || Items.Select(x => x.Id).Distinct().Count() != Items.Count ||
             (Current != Guid.Empty && !Items.Any(x => x.Id == Current)) || Items.Any(x => x.Id == Guid.Empty || !x.Choice.Valid ||
                 x.Label.Length is < 1 or > 36 || x.Label.Any(char.IsControl) ||
                 x.Share is { Valid: false } || (x.Folder != null && (x.Folder.Length is 0 or > 260 || x.Folder.Any(char.IsControl))))) throw new InvalidDataException();
     }
 }
 
-// One project in the list. Hidden counts the conversations behind "show more".
+// One part of the list: the "projects" title, one project, or the conversations without one. Hidden counts the conversations behind "show more".
 public sealed class SessionGroup(string folder)
 {
     public string Folder => folder;
+    public string Heading { get; init; } = "";
+    public string Note { get; init; } = "";
+    public bool Recent { get; init; }
+    public bool IsProject => folder.Length > 0;
     public bool Folded { get; init; }
     public int Count { get; init; }
     public int Hidden { get; init; }
@@ -60,7 +65,7 @@ public sealed class SessionGroup(string folder)
     public bool Active { get; init; }
     public string More => $"展开更多（{Hidden}）";
     public string Summary => Folded ? Count.ToString() : "";
-    public string Hint => (folder.Length == 0 ? "没有指定项目的对话" : folder) + (Folded ? "\n点击展开" : "\n点击收起");
+    public string Hint => (folder.Length == 0 ? "没有放进项目的对话，最近用过的在前" : folder) + (Folded ? "\n点击展开" : "\n点击收起");
 }
 
 public sealed record SessionRow(Guid Id, string Label, SessionGroup Group, string Tag, bool Live)
@@ -106,7 +111,7 @@ public partial class SessionPanel : UserControl
     internal bool CanResume => Selected is { Started: not false };
     internal string? Folder => Selected is { } item ? item.Folder : draftFolder;
     internal SessionChoice Choice => Selected?.Choice ?? book.Defaults;
-    internal IReadOnlyList<string> Folders => book.Items.Select(x => x.Folder).Append(draftFolder).OfType<string>()
+    internal IReadOnlyList<string> Folders => (book.Projects ?? []).Concat(book.Items.Select(x => x.Folder).Append(draftFolder).OfType<string>())
         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public SessionPanel()
@@ -275,7 +280,7 @@ public partial class SessionPanel : UserControl
     {
         if (IsFolded(folder) == folded) return;
         var others = (book.Folded ?? []).Where(x => !x.Equals(folder, StringComparison.OrdinalIgnoreCase) &&
-            (x.Length == 0 || book.Items.Any(y => x.Equals(y.Folder, StringComparison.OrdinalIgnoreCase))));
+            (x.Length == 0 || book.Projects?.Contains(x, StringComparer.OrdinalIgnoreCase) == true));
         book = book with { Folded = folded ? [.. others, folder] : [.. others] };
         Refresh(true);
     }
@@ -283,6 +288,83 @@ public partial class SessionPanel : UserControl
     private void FoldGroup(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: SessionGroup group } && Search.Text.Trim().Length == 0) SetFolded(group.Folder, !group.Folded);
+    }
+
+    // A project stays in the list after its last conversation is gone, until the user removes it.
+    private void KeepProjects()
+    {
+        var all = (book.Projects ?? []).Concat(book.Items.Select(x => x.Folder).OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (all.Count != (book.Projects?.Count ?? 0)) book = book with { Projects = all };
+    }
+
+    private void AddProject(object sender, RoutedEventArgs e)
+    {
+        if (ChooseFolder(Window.GetWindow(this)) is { } folder) AddProject(folder);
+    }
+
+    internal void AddProject(string folder)
+    {
+        if (book.Projects?.Contains(folder, StringComparer.OrdinalIgnoreCase) != true) book = book with { Projects = [folder, .. book.Projects ?? []] };
+        SetFolded(folder, false);
+        Refresh(true);
+    }
+
+    private void RemoveProject(string folder)
+    {
+        bool used = book.Items.Any(x => folder.Equals(x.Folder, StringComparison.OrdinalIgnoreCase));
+        if (used && !Floating.Ask(Window.GetWindow(this), $"移除项目「{FolderName.Of(folder)}」？\n里面的对话会移到「最近对话」，不再默认使用这个文件夹。文件夹本身和对话记录都不会删除。", "移除项目", "移除")) return;
+        DropProject(folder);
+    }
+
+    internal void DropProject(string folder)
+    {
+        for (int i = 0; i < book.Items.Count; i++)
+            if (folder.Equals(book.Items[i].Folder, StringComparison.OrdinalIgnoreCase)) book.Items[i] = book.Items[i] with { Folder = null };
+        book = book with { Projects = (book.Projects ?? []).Where(x => !x.Equals(folder, StringComparison.OrdinalIgnoreCase)).ToList() };
+        bool chosen = drafting && folder.Equals(draftFolder, StringComparison.OrdinalIgnoreCase);
+        if (chosen) draftFolder = null;
+        Refresh(true);
+        if (chosen) Picked?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static void OpenProject(string place, Action<string> tell)
+    {
+        if (!Directory.Exists(place)) { tell("找不到这个项目文件夹。"); return; }
+        var start = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+        start.ArgumentList.Add(place);
+        System.Diagnostics.Process.Start(start)?.Dispose();
+    }
+
+    private void ProjectMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: SessionGroup group } button) ShowProjectMenu(group.Folder, button);
+    }
+
+    private void ShowProjectMenu(string folder, Button? button)
+    {
+        var menu = new ContextMenu { PlacementTarget = button ?? (UIElement)Sessions, Placement = button == null ?
+            System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Option(string text, Action run)
+        {
+            var option = new MenuItem { Header = text };
+            option.Click += (_, _) => run();
+            menu.Items.Add(option);
+        }
+        if (Picked != null) Option("新建对话", () => Draft(folder));
+        Option("在资源管理器中打开", () => OpenProject(folder, Tell));
+        menu.Items.Add(new Separator());
+        Option("移除项目", () => RemoveProject(folder));
+        menu.IsOpen = true;
+    }
+
+    // The same as in the menu: for good when the server has records, otherwise only the entry.
+    private void DeleteRow(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button { DataContext: SessionRow row } || book.Items.Find(x => x.Id == row.Id) is not { } item) return;
+        if (Erased != null && item.Started != false) Erased.Invoke(item.Id);
+        else if (live.ContainsKey(item.Id)) Tell("对话正在运行，请先右键停止运行。");
+        else Remove(item);
     }
 
     private void ShowMoreRows(object sender, RoutedEventArgs e)
@@ -307,22 +389,31 @@ public partial class SessionPanel : UserControl
         var found = book.Items.Where(x => query.Length == 0 || x.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
             FolderName.Of(x.Folder).Contains(query, StringComparison.CurrentCultureIgnoreCase));
         var rows = new List<SessionRow>();
-        foreach (var part in found.GroupBy(x => x.Folder ?? "", StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key.Length == 0))
+        var hits = found.ToLookup(x => x.Folder ?? "", StringComparer.OrdinalIgnoreCase);
+        var projects = (book.Projects ?? []).Where(x => query.Length == 0 || hits.Contains(x)).ToList();
+        // The titles are always there, also while nothing is under them yet.
+        var parts = new List<SessionGroup> { new("") { Heading = "项目", Note = projects.Count > 0 ? "" : query.Length > 0 ? "没有匹配的项目对话" : "还没有项目，点 ＋ 选一个文件夹" } };
+        foreach (string folder in projects.Append(""))
         {
-            var all = part.ToList();
-            int limit = query.Length > 0 ? int.MaxValue : shownMore.GetValueOrDefault(part.Key, FirstRows);
+            var all = hits[folder].OrderByDescending(x => x.Used ?? DateTimeOffset.MinValue).ToList();
+            int limit = query.Length > 0 ? int.MaxValue : shownMore.GetValueOrDefault(folder, FirstRows);
             // The open conversation and those with something going on are never hidden behind "show more".
             var shown = all.Where((x, i) => i < limit || x.Id == CurrentId || live.GetValueOrDefault(x.Id) is { Length: > 0 }).ToList();
-            var group = new SessionGroup(part.Key)
+            var group = new SessionGroup(folder)
             {
-                Folded = query.Length == 0 && IsFolded(part.Key), Count = all.Count, Hidden = all.Count - shown.Count,
+                Heading = folder.Length == 0 ? "最近对话" : "", Recent = folder.Length == 0,
+                Note = all.Count > 0 ? "" : query.Length > 0 ? "没有匹配的对话" : "还没有对话",
+                Folded = query.Length == 0 && IsFolded(folder), Count = all.Count, Hidden = all.Count - shown.Count,
                 Extended = query.Length == 0 && limit > FirstRows && all.Count > FirstRows, Active = all.Any(x => live.GetValueOrDefault(x.Id) is { Length: > 0 })
             };
+            parts.Add(group);
             rows.AddRange(shown.Select(x => new SessionRow(x.Id, x.Label, group, live.GetValueOrDefault(x.Id) is { Length: > 0 } state ? state : When(x.Used),
                 live.GetValueOrDefault(x.Id) is { Length: > 0 })));
         }
         var view = new ListCollectionView(rows);
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SessionRow.Group)));
+        var grouping = new PropertyGroupDescription(nameof(SessionRow.Group));
+        foreach (var part in parts) grouping.GroupNames.Add(part);
+        view.GroupDescriptions.Add(grouping);
         Sessions.ItemsSource = view;
         Sessions.SelectedItem = rows.Find(x => x.Id == CurrentId);
         if (Sessions.SelectedItem is SessionRow { Group.Folded: false } chosen) Sessions.ScrollIntoView(chosen);
@@ -333,6 +424,7 @@ public partial class SessionPanel : UserControl
     private void Refresh(bool save = false)
     {
         loading = true;
+        KeepProjects();
         ShowRows();
         if (renaming == Guid.Empty) TitleEdit.Text = CurrentLabel ?? "";
         Model.SelectedIndex = Choice.Model;
@@ -469,6 +561,12 @@ public partial class SessionPanel : UserControl
     // A right click opens the menu without switching to that conversation.
     private void RowRightClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is FrameworkElement { DataContext: CollectionViewGroup { Name: SessionGroup { IsProject: true } group } })
+        {
+            e.Handled = true;
+            ShowProjectMenu(group.Folder, null);
+            return;
+        }
         if (e.OriginalSource is not FrameworkElement { DataContext: SessionRow row }) return;
         e.Handled = true;
         ShowMenu(row, null);
@@ -497,13 +595,7 @@ public partial class SessionPanel : UserControl
         if (item.Folder is { } place)
         {
             Option("移出项目", () => Move(item.Id, null));
-            Option("在资源管理器中打开项目", () =>
-            {
-                if (!Directory.Exists(place)) { Tell("找不到这个项目文件夹。"); return; }
-                var start = new System.Diagnostics.ProcessStartInfo("explorer.exe");
-                start.ArgumentList.Add(place);
-                System.Diagnostics.Process.Start(start)?.Dispose();
-            });
+            Option("在资源管理器中打开项目", () => OpenProject(place, Tell));
         }
         menu.Items.Add(new Separator());
         bool running = live.ContainsKey(item.Id);
@@ -572,10 +664,10 @@ public partial class SessionPanel : UserControl
     {
         if (!Floating.Ask(Window.GetWindow(this),$"从列表移除「{item.Label}」？\n服务器上的历史会保留，但这里不再显示，本机保存的记录会删除。",
             "移除对话", "移除")) return;
-        Drop(item.Id);
+        DropEntry(item.Id);
     }
 
-    internal void Drop(Guid id)
+    internal void DropEntry(Guid id)
     {
         bool current = id == CurrentId;
         EndRename();

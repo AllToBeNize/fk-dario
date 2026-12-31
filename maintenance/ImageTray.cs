@@ -43,11 +43,12 @@ internal sealed class ImageTray : WrapPanel
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelHeight = 128;
+            bitmap.DecodePixelHeight = 224;
             bitmap.StreamSource = new MemoryStream(image.Data, false);
             bitmap.EndInit();
             // Square thumbnail with a small close button on its corner.
             var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
             var picture = new Border
             {
                 Width = 56, Height = 56, CornerRadius = new CornerRadius(10), Background = brush, BorderThickness = new Thickness(1),
@@ -57,8 +58,8 @@ internal sealed class ImageTray : WrapPanel
             picture.Cursor = Cursors.Hand;
             picture.ToolTip = "点击查看大图";
             picture.Focusable = true;
-            picture.MouseLeftButtonUp += (_, e) => { e.Handled = true; PictureWindow.Open(Window.GetWindow(this), image.Data); };
-            picture.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; PictureWindow.Open(Window.GetWindow(this), image.Data); } };
+            picture.MouseLeftButtonUp += (_, e) => { e.Handled = true; Enlarge(id); };
+            picture.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Enlarge(id); } };
             var remove = new Button
             {
                 Content = "×", Width = 18, Height = 18, MinHeight = 0, MinWidth = 0, Padding = new Thickness(0, -2, 0, 0), FontSize = 12,
@@ -81,6 +82,13 @@ internal sealed class ImageTray : WrapPanel
         }
         Visibility = number == 0 ? Visibility.Collapsed : Visibility.Visible;
         changed();
+    }
+
+    private void Enlarge(string id)
+    {
+        var all = images.Pending.ToList();
+        if (all.FindIndex(x => x.Key == id) is var index and >= 0)
+            PictureWindow.Open(Window.GetWindow(this), all.Count, index, x => Task.FromResult<byte[]?>(all[x].Value.Data));
     }
 
     private async Task Add(IReadOnlyList<Func<byte[]>> sources)

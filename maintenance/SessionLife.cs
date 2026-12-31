@@ -171,7 +171,7 @@ public partial class MainWindow
             }
             await Task.Run(() => TerminalLink.Erase(key, KnownHosts, id));
             foreach (var set in new[] { remote, rested, dropped }) set.Remove(id);
-            SessionDesk.Drop(id);
+            SessionDesk.DropEntry(id);
             Forget(id);
             drafts.Remove(id);
             homeImages.Remove(id);

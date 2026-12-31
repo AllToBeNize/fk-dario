@@ -257,7 +257,7 @@ function createChat({post,findLinks,openLink,showTerminal,sendNow}){
     return box;
   };
   const picture=id=>{
-    const box=button('picture','点击查看大图',()=>post({enlarge:id}),pictures.get(id)?'':'图片');
+    const box=button('picture','点击查看大图',()=>post({enlarge:id,all:turns.flatMap(t=>t.user?userText(t.user.t).images:[])}),pictures.get(id)?'':'图片');
     if(pictures.get(id)){const img=el('img');img.src=pictures.get(id);img.alt='附加的图片';box.append(img);}
     else if(!pictures.has(id)){pictures.set(id,null);post({picture:id});}
     return box;

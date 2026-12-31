@@ -15,7 +15,7 @@
 #chat .now button{padding:3px 12px;border-radius:9px;background:var(--c2f3a4b,#2f3a4b);color:var(--ca9caff,#a9caff)}#chat .now button:hover{background:var(--c3a485e,#3a485e)}#chat .now button:disabled{opacity:.6;cursor:default}
 .pictures{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-bottom:6px}
 .picture{display:inline-block;border-radius:12px;background:var(--c2a2d2c,#2a2d2c);color:var(--ca9afac,#a9afac);font-size:12px;padding:4px 10px}
-.picture:has(img){padding:0;overflow:hidden}.picture img{display:block;max-width:240px;max-height:150px}
+.picture:has(img){padding:0;overflow:hidden}.picture img{display:block;max-width:min(360px,100%);max-height:240px}
 #chat .picture{cursor:zoom-in}
 .questions{margin:10px 0;padding:10px 14px;border:1px solid var(--c343837,#343837);border-radius:12px;background:var(--c202322,#202322)}.question+.question{margin-top:10px}.reply{color:var(--c8fbbff,#8fbbff)}.reply.none{color:var(--c8a918d,#8a918d)}
 .answer{margin:8px 0}.answer.bad,.bad{color:var(--cff9c90,#ff9c90)}

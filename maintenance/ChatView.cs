@@ -183,12 +183,19 @@ internal sealed partial class TerminalPane
 
     private static byte[] Preview(byte[] raw)
     {
-        var bitmap = new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.DecodePixelHeight = 300;
-        bitmap.StreamSource = new MemoryStream(raw, false);
-        bitmap.EndInit();
+        // Enough for the shown size on a screen with a scale of 250%. Smaller pictures are never stretched.
+        BitmapSource bitmap = PictureWindow.Read(raw);
+        double scale = Math.Min(900.0 / bitmap.PixelWidth, 600.0 / bitmap.PixelHeight);
+        if (scale < 1)
+        {
+            var smaller = new BitmapImage();
+            smaller.BeginInit();
+            smaller.CacheOption = BitmapCacheOption.OnLoad;
+            smaller.DecodePixelWidth = Math.Max(1, (int)(bitmap.PixelWidth * scale));
+            smaller.StreamSource = new MemoryStream(raw, false);
+            smaller.EndInit();
+            bitmap = smaller;
+        }
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var output = new MemoryStream();

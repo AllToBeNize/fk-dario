@@ -96,6 +96,40 @@ public partial class MainWindow
             request.RootElement.GetProperty("mode").GetString() != "default") throw new InvalidOperationException("join request");
     }
 
+    private async Task CheckPictures()
+    {
+        static void Require(bool condition, string name) { if (!condition) throw new InvalidOperationException("pictures " + name); }
+        static byte[] Synthetic(int width, int height)
+        {
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, new byte[width * height], width)));
+            using var output = new System.IO.MemoryStream();
+            encoder.Save(output);
+            return output.ToArray();
+        }
+        byte[]?[] all = [Synthetic(40, 30), Synthetic(6000, 3000), null];
+        var shown = PictureWindow.Open(this, all.Length, 1, x => Task.FromResult(all[x]));
+        await Task.Delay(150);
+        var layer = OwnedWindows.OfType<Floating>().Single();
+        Require(shown.Ready && shown.Zoom < 1, "large one fits " + shown.Zoom);
+        double fit = shown.Zoom;
+        shown.Toggle();
+        Require(shown.Zoom == 1, "actual size");
+        shown.ZoomTo(shown.Zoom * 1.25);
+        Require(shown.Zoom == 1.25, "larger");
+        shown.Toggle();
+        Require(shown.Zoom == fit, "fits again");
+        shown.Step(-1);
+        await Task.Delay(60);
+        Require(shown.Index == 0 && shown.Ready && shown.Zoom == 1, "small one is not stretched");
+        shown.Step(-1);
+        Require(shown.Index == 0, "first");
+        shown.Step(2);
+        await Task.Delay(60);
+        Require(shown.Index == 2 && !shown.Ready, "missing one");
+        layer.Away();
+    }
+
     // Folding a project and showing more of it, with real clicks in a shown list.
     private async Task CheckGroups()
     {
@@ -120,12 +154,15 @@ public partial class MainWindow
         async Task<int> Rows() { await Task.Delay(60); return All<ListBoxItem>(panel).Count(x => x.IsVisible && x.ActualHeight > 10); }
         async Task Click(string text, int index = 0)
         {
+            static string NameOf(Button x) => System.Windows.Automation.AutomationProperties.GetName(x);
+            Require(All<Button>(panel).Any(x => x.IsVisible && ((x.Content as string)?.StartsWith(text) == true || NameOf(x) == text)),
+                "button " + text + " among " + string.Join(",", All<Button>(panel).Where(x => x.IsVisible).Select(x => NameOf(x) + "/" + (x.Content as string))));
             All<Button>(panel).Where(x => x.IsVisible && ((x.Content as string)?.StartsWith(text) == true || System.Windows.Automation.AutomationProperties.GetName(x) == text)).ElementAt(index).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
         }
         try
         {
-            Require(await Rows() == 5 + 3 + 1 && All<GroupItem>(panel).Count() == 3, $"first {await Rows()} {All<GroupItem>(panel).Count()}");
+            Require(await Rows() == 5 + 3 + 1 && All<GroupItem>(panel).Count() == 4, $"first {await Rows()} {All<GroupItem>(panel).Count()}");
             await Click("展开更多（13）");
             Require(await Rows() == 15 + 3 + 1, "more");
             await Click("展开更多（3）");
@@ -133,15 +170,24 @@ public partial class MainWindow
             await Click("收起更多");
             Require(await Rows() == 9, "fewer");
             await Click("one");
-            Require(await Rows() == 4 && All<GroupItem>(panel).Count() == 3, "folded");
+            Require(await Rows() == 4 && All<GroupItem>(panel).Count() == 4, "folded");
             panel.Search.Text = "甲1";
             Require(await Rows() == 9, "search shows folded ones " + await Rows());
             panel.Search.Text = "";
             Require(await Rows() == 4, "folded again");
             panel.Create("甲新", "D:\\one");
             Require(await Rows() == 9, "a new conversation opens its project");
-            await Click("对话");
+            await Click("最近对话");
             Require(await Rows() == 8, "without a project");
+            bool Shows(string text) => All<TextBlock>(panel).Any(x => x.IsVisible && x.Text.StartsWith(text));
+            panel.AddProject("D:\\three");
+            Require(await Rows() == 8 && Shows("three") && Shows("还没有对话") && panel.Folders.Count == 3, "empty project");
+            panel.DropProject("D:\\one");
+            await Rows();
+            await Click("最近对话");
+            Require(await Rows() == 3 + 5 && !Shows("one") && panel.Folders.Count == 2 && panel.Sessions.Items.Count == 8, "removed project " + await Rows());
+            panel.Bind(null, null);
+            Require(await Rows() == 0 && Shows("项目") && Shows("还没有项目") && Shows("最近对话"), "titles without anything");
         }
         finally { layer.Close(); }
         var book = JsonSerializer.Deserialize<SessionBook>("{\"Defaults\":{\"Model\":0,\"Effort\":0,\"Mode\":2},\"Native\":true,\"Items\":[],\"Current\":\"00000000-0000-0000-0000-000000000000\"}")!;
@@ -175,6 +221,7 @@ public partial class MainWindow
         await CheckFloating();
         await CheckJoined();
         await CheckGroups();
+        await CheckPictures();
         TerminalPane.CheckTab(TerminalHost);
         var look = Theme.Chosen;
         Theme.Apply(new Theme.Look(2, null, null, 1.27));
